@@ -53,8 +53,8 @@ namespace VivuqeQRSystem.Controllers
         {
             if (id == null) return NotFound();
 
-            // Role Check: Senior can only view their assigned event
-            if (User.IsInRole("Senior"))
+            // Non-admin users can only view their assigned event.
+            if (!User.IsInRole("Admin"))
             {
                 var username = User.Identity?.Name;
                 var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == username);
@@ -93,17 +93,13 @@ namespace VivuqeQRSystem.Controllers
                 // Handle Logo Upload
                 if (@event.LogoFile != null && @event.LogoFile.Length > 0)
                 {
-                    string uploadsFolder = Path.Combine(_environment.WebRootPath, "images", "events");
-                    if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder);
-
-                    string uniqueFileName = Guid.NewGuid().ToString() + "_" + @event.LogoFile.FileName;
-                    string filePath = Path.Combine(uploadsFolder, uniqueFileName);
-
-                    using (var fileStream = new FileStream(filePath, FileMode.Create))
+                    var logoPath = await SaveLogoAsync(@event.LogoFile);
+                    if (logoPath == null)
                     {
-                        await @event.LogoFile.CopyToAsync(fileStream);
+                        ModelState.AddModelError(nameof(Event.LogoFile), "Upload a PNG, JPG, JPEG, or WEBP image up to 5 MB.");
+                        return View(@event);
                     }
-                    @event.LogoPath = "/images/events/" + uniqueFileName;
+                    @event.LogoPath = logoPath;
                 }
 
                 _context.Add(@event);
@@ -137,32 +133,26 @@ namespace VivuqeQRSystem.Controllers
             {
                 try
                 {
-                    // Handle Logo Upload
+                    var eventToUpdate = await _context.Events.FirstOrDefaultAsync(e => e.EventId == id);
+                    if (eventToUpdate == null) return NotFound();
+
                     if (@event.LogoFile != null && @event.LogoFile.Length > 0)
                     {
-                        string uploadsFolder = Path.Combine(_environment.WebRootPath, "images", "events");
-                        if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder);
-
-                        string uniqueFileName = Guid.NewGuid().ToString() + "_" + @event.LogoFile.FileName;
-                        string filePath = Path.Combine(uploadsFolder, uniqueFileName);
-
-                        using (var fileStream = new FileStream(filePath, FileMode.Create))
+                        var logoPath = await SaveLogoAsync(@event.LogoFile);
+                        if (logoPath == null)
                         {
-                            await @event.LogoFile.CopyToAsync(fileStream);
+                            ModelState.AddModelError(nameof(Event.LogoFile), "Upload a PNG, JPG, JPEG, or WEBP image up to 5 MB.");
+                            return View(@event);
                         }
-                        @event.LogoPath = "/images/events/" + uniqueFileName;
-                    }
-                    else
-                    {
-                        // Keep old logo if not changed
-                        var oldEvent = await _context.Events.AsNoTracking().FirstOrDefaultAsync(e => e.EventId == id);
-                        if (oldEvent != null)
-                        {
-                            @event.LogoPath = oldEvent.LogoPath;
-                        }
+                        eventToUpdate.LogoPath = logoPath;
                     }
 
-                    _context.Update(@event);
+                    eventToUpdate.Name = @event.Name;
+                    eventToUpdate.Date = @event.Date;
+                    eventToUpdate.Location = @event.Location;
+                    eventToUpdate.IsActive = @event.IsActive;
+                    eventToUpdate.PrimaryColor = @event.PrimaryColor;
+                    eventToUpdate.SecondaryColor = @event.SecondaryColor;
                     await _context.SaveChangesAsync();
                     await _auditService.LogAsync("Update", "Event", @event.EventId.ToString(), $"Updated event '{@event.Name}'");
                 }
@@ -647,19 +637,37 @@ namespace VivuqeQRSystem.Controllers
             // Basic cleanup if needed, but keeping original formatting is safer for now
             return phone;
         }
+
+        private async Task<string?> SaveLogoAsync(IFormFile file)
+        {
+            const long maxBytes = 5 * 1024 * 1024;
+            var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                { ".png", ".jpg", ".jpeg", ".webp" };
+            var extension = Path.GetExtension(Path.GetFileName(file.FileName));
+            if (file.Length <= 0 || file.Length > maxBytes || !allowedExtensions.Contains(extension))
+                return null;
+
+            var uploadsFolder = Path.Combine(_environment.WebRootPath, "images", "events");
+            Directory.CreateDirectory(uploadsFolder);
+            var generatedName = $"{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
+            var filePath = Path.Combine(uploadsFolder, generatedName);
+            await using var fileStream = new FileStream(filePath, FileMode.CreateNew);
+            await file.CopyToAsync(fileStream);
+            return "/images/events/" + generatedName;
+        }
     }
 
     public class RollbackViewModel
     {
         public int EventId { get; set; }
-        public string EventName { get; set; }
+        public string EventName { get; set; } = string.Empty;
         public List<SeniorRollbackItem> Seniors { get; set; } = new List<SeniorRollbackItem>();
     }
 
     public class SeniorRollbackItem
     {
         public int SeniorId { get; set; }
-        public string Name { get; set; }
+        public string Name { get; set; } = string.Empty;
         public string? PhoneNumber { get; set; }
         public int GuestsCount { get; set; }
         public bool IsSelected { get; set; }

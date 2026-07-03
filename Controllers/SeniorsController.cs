@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Authorization;
 
 using VivuqeQRSystem.Services;
 
-using VivuqeQRSystem.Services;
 using Microsoft.AspNetCore.SignalR;
 using VivuqeQRSystem.Hubs;
 
@@ -116,7 +115,7 @@ namespace VivuqeQRSystem.Controllers
             return RedirectToAction(nameof(Index));
         }
 
-        public async Task<IActionResult> Details(int id, int? highlightGuest = null, bool autoMark = false)
+        public async Task<IActionResult> Details(int id, int? highlightGuest = null)
         {
             var senior = await _context.Seniors
                 .Include(s => s.Guests)
@@ -125,48 +124,7 @@ namespace VivuqeQRSystem.Controllers
             
             if (senior == null) return NotFound();
 
-            // Role Check: Senior user can only view seniors in their assigned event
-            if (User.IsInRole("Senior"))
-            {
-                var username = User.Identity?.Name;
-                var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == username);
-                if (user == null || user.AssignedEventId != senior.EventId)
-                {
-                    return Forbid();
-                }
-            }
-
-            // AUTO-MARK LOGIC (Fixes the QR Download Bug)
-            if (autoMark && highlightGuest.HasValue)
-            {
-                var guest = senior.Guests.FirstOrDefault(g => g.GuestId == highlightGuest.Value);
-                if (guest != null && !guest.IsAttended)
-                {
-                    // Check Event Active Status
-                    if (senior.Event != null && !senior.Event.IsActive)
-                    {
-                        TempData["Error"] = "❌ Check-in BLOCKED: Event is Inactive.";
-                    }
-                    else
-                    {
-                        // Mark Attended
-                        guest.IsAttended = true;
-                        guest.AttendanceTime = DateTime.UtcNow;
-                        await _context.SaveChangesAsync();
-                        await _auditService.LogAsync("AutoMark", "Guest", guest.GuestId.ToString(), $"Auto-marked attendance via QR for '{guest.Name}'");
-
-                        // SignalR Update
-                        var eventId = senior.EventId ?? 0;
-                        var currentCount = await _context.Guests.Where(g => g.Senior.EventId == eventId && g.IsAttended).CountAsync();
-                        var eventName = senior.Event?.Name ?? "Event";
-                        
-                        await _hubContext.Clients.Group(eventId.ToString()).SendAsync("ReceiveAttendanceUpdate", currentCount, eventId, guest.Name, "Just now", eventName);
-                        await _hubContext.Clients.Group("GlobalMonitor").SendAsync("ReceiveAttendanceUpdate", currentCount, eventId, guest.Name, "Just now", eventName);
-                        
-                        TempData["SuccessMessage"] = $"✅ Welcome, {guest.Name}! Attendance marked.";
-                    }
-                }
-            }
+            if (!await CanAccessEventAsync(senior.EventId)) return Forbid();
 
             // Build public URL
             var publicHost = _configuration["PublicHost"];
@@ -204,10 +162,12 @@ namespace VivuqeQRSystem.Controllers
         {
             var guest = await _context.Guests
                 .Include(g => g.Senior)
-                .ThenInclude(s => s.Event)
+                .ThenInclude(s => s!.Event)
+                .AsNoTracking()
                 .FirstOrDefaultAsync(g => g.GuestId == guestId);
 
             if (guest == null) return NotFound();
+            if (!await CanAccessEventAsync(guest.Senior?.EventId)) return Forbid();
 
             // LOGIC CHECK: Ensure Event is Active & Today
             var evt = guest.Senior?.Event;
@@ -221,9 +181,17 @@ namespace VivuqeQRSystem.Controllers
                 
             }
 
-            guest.IsAttended = true;
-            guest.AttendanceTime = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
+            var markedAt = DateTime.UtcNow;
+            var affected = await _context.Guests
+                .Where(g => g.GuestId == guestId && !g.IsAttended)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(g => g.IsAttended, true)
+                    .SetProperty(g => g.AttendanceTime, markedAt));
+            if (affected == 0)
+            {
+                TempData["Error"] = "This ticket has already been checked in.";
+                return RedirectToAction(nameof(Details), new { id = guest.SeniorId, highlightGuest = guestId });
+            }
             await _auditService.LogAsync("Mark", "Guest", guest.GuestId.ToString(), $"Marked attendance for guest '{guest.Name}' (Senior ID: {guest.SeniorId})");
 
             // Real-time Update
@@ -231,7 +199,7 @@ namespace VivuqeQRSystem.Controllers
             {
                 var eventId = guest.Senior.EventId ?? 0;
                 var currentCount = await _context.Guests
-                    .Where(g => g.Senior.EventId == eventId && g.IsAttended)
+                    .Where(g => g.Senior!.EventId == eventId && g.IsAttended)
                     .CountAsync();
                 
                 var eventName = guest.Senior.Event?.Name ?? "Unknown Event";
@@ -261,8 +229,11 @@ namespace VivuqeQRSystem.Controllers
         [Authorize(Roles = "Admin,User")]
         public async Task<IActionResult> UnmarkAttendance(int guestId)
         {
-            var guest = await _context.Guests.FindAsync(guestId);
+            var guest = await _context.Guests
+                .Include(g => g.Senior)
+                .FirstOrDefaultAsync(g => g.GuestId == guestId);
             if (guest == null) return NotFound();
+            if (!await CanAccessEventAsync(guest.Senior?.EventId)) return Forbid();
 
             guest.IsAttended = false;
             guest.AttendanceTime = null;
@@ -275,7 +246,7 @@ namespace VivuqeQRSystem.Controllers
             {
                 var eventId = senior.EventId ?? 0;
                 var currentCount = await _context.Guests
-                    .Where(g => g.Senior.EventId == eventId && g.IsAttended)
+                    .Where(g => g.Senior!.EventId == eventId && g.IsAttended)
                     .CountAsync();
                 
                 var eventName = senior.Event?.Name ?? "Unknown Event";
@@ -387,6 +358,19 @@ namespace VivuqeQRSystem.Controllers
             if (needsSave) await _context.SaveChangesAsync();
 
             return View(senior);
+        }
+
+        private async Task<bool> CanAccessEventAsync(int? eventId)
+        {
+            if (User.IsInRole("Admin")) return true;
+            if (!User.IsInRole("User") && !User.IsInRole("Senior")) return false;
+
+            var username = User.Identity?.Name;
+            var assignedEventId = await _context.Users.AsNoTracking()
+                .Where(u => u.Username == username)
+                .Select(u => u.AssignedEventId)
+                .SingleOrDefaultAsync();
+            return assignedEventId.HasValue && assignedEventId == eventId;
         }
     }
 }

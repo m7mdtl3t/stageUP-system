@@ -53,6 +53,12 @@
             
             <!-- Navigation Links - Always Horizontal -->
             <div class="d-flex align-items-center gap-1 gap-sm-2 flex-wrap justify-content-end">
+                @if (User.IsInRole("Admin") || User.IsInRole("User"))
+                {
+                    <a class="nav-link text-light px-1 px-sm-2" href="/Scanner" title="Scanner">
+                        <i class="fas fa-qrcode"></i><span class="d-none d-md-inline ms-1">Scanner</span>
+                    </a>
+                }
                 <a class="nav-link text-light px-1 px-sm-2" href="/Statistics/Dashboard" title="Analytics">
                     <i class="fas fa-chart-line"></i><span class="d-none d-md-inline ms-1">Analytics</span>
                 </a>
@@ -74,6 +80,7 @@
                         <i class="fas fa-user-circle"></i> @User.Identity.Name
                     </span>
                     <form action="/Account/Logout" method="post" class="d-inline">
+                        @Html.AntiForgeryToken()
                         <button type="submit" class="btn btn-outline-light btn-sm px-1 px-sm-2" title="Logout">
                             <i class="fas fa-sign-out-alt"></i><span class="d-none d-sm-inline ms-1">Logout</span>
                         </button>
@@ -142,7 +149,10 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     
-    <script>
+<script>
+        const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, ch => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+        })[ch]);
         document.addEventListener('DOMContentLoaded', () => {
             // 1. Intercept 'onsubmit' Confirmations for SweetAlert2
             document.querySelectorAll('form[onsubmit*="confirm("]').forEach(form => {
@@ -232,12 +242,12 @@
                             dropdown.innerHTML = data.results.map(s => `
                                 <a href="/Seniors/Details/${s.seniorId}" class="search-result-item">
                                     <div class="result-main">
-                                        <span class="senior-name-color">${s.name}</span>
-                                        <span class="phone-color">${s.phoneNumber || ''}</span>
+                                        <span class="senior-name-color">${escapeHtml(s.name)}</span>
+                                        <span class="phone-color">${escapeHtml(s.phoneNumber)}</span>
                                         <span class="result-badge">${s.guestsCount}/${s.numberOfGuests}</span>
                                     </div>
                                     <div class="result-sub">
-                                        <i class="fas fa-calendar me-1"></i>${s.eventName || 'No Event'}
+                                        <i class="fas fa-calendar me-1"></i>${escapeHtml(s.eventName || 'No Event')}
                                     </div>
                                 </a>
                             `).join('');
@@ -268,15 +278,15 @@
                             dropdown.innerHTML = data.results.map(g => `
                                 <a href="/Seniors/Details/${g.seniorId}?highlightGuest=${g.guestId}" class="search-result-item">
                                     <div class="result-main">
-                                        <span class="guest-name-color">${g.name}</span>
-                                        <span class="phone-color">${g.phoneNumber || ''}</span>
+                                        <span class="guest-name-color">${escapeHtml(g.name)}</span>
+                                        <span class="phone-color">${escapeHtml(g.phoneNumber)}</span>
                                         ${g.isAttended ? '<span class="badge bg-success ms-2"><i class="fas fa-check"></i></span>' : '<span class="badge bg-warning text-dark ms-2"><i class="fas fa-clock"></i></span>'}
                                     </div>
                                     <div class="result-sub">
                                         <i class="fas fa-link me-1"></i>
-                                        <span class="senior-name-color">${g.seniorName}</span>
-                                        ${g.seniorPhone ? '<span class="phone-color ms-2">' + g.seniorPhone + '</span>' : ''}
-                                        ${g.eventName ? ' • <i class="fas fa-calendar me-1"></i>' + g.eventName : ''}
+                                        <span class="senior-name-color">${escapeHtml(g.seniorName)}</span>
+                                        ${g.seniorPhone ? '<span class="phone-color ms-2">' + escapeHtml(g.seniorPhone) + '</span>' : ''}
+                                        ${g.eventName ? ' • <i class="fas fa-calendar me-1"></i>' + escapeHtml(g.eventName) : ''}
                                     </div>
                                 </a>
                             `).join('');
@@ -319,12 +329,12 @@
                         dropdown.innerHTML = data.results.map(s => `
                             <a href="/Seniors/Details/${s.seniorId}" class="search-result-item" onclick="bootstrap.Modal.getInstance(document.getElementById('mobileSearchModal')).hide()">
                                 <div class="result-main">
-                                    <span class="senior-name-color">${s.name}</span>
-                                    <span class="phone-color">${s.phoneNumber || ''}</span>
+                                    <span class="senior-name-color">${escapeHtml(s.name)}</span>
+                                    <span class="phone-color">${escapeHtml(s.phoneNumber)}</span>
                                 </div>
                                 <div class="result-sub">
                                     <i class="fas fa-users me-1"></i>${s.guestsCount} guests
-                                    ${s.eventName ? ' • <i class="fas fa-calendar me-1"></i>' + s.eventName : ''}
+                                    ${s.eventName ? ' • <i class="fas fa-calendar me-1"></i>' + escapeHtml(s.eventName) : ''}
                                 </div>
                             </a>
                         `).join('');
@@ -351,14 +361,14 @@
                         dropdown.innerHTML = data.results.map(g => `
                             <a href="/Seniors/Details/${g.seniorId}?highlightGuest=${g.guestId}" class="search-result-item" onclick="bootstrap.Modal.getInstance(document.getElementById('mobileSearchModal')).hide()">
                                 <div class="result-main">
-                                    <span class="guest-name-color">${g.name}</span>
-                                    <span class="phone-color">${g.phoneNumber || ''}</span>
+                                    <span class="guest-name-color">${escapeHtml(g.name)}</span>
+                                    <span class="phone-color">${escapeHtml(g.phoneNumber)}</span>
                                     ${g.isAttended ? '<span class="badge bg-success ms-2"><i class="fas fa-check"></i></span>' : '<span class="badge bg-warning text-dark ms-2"><i class="fas fa-clock"></i></span>'}
                                 </div>
                                 <div class="result-sub">
                                     <i class="fas fa-link me-1"></i>
-                                    <span class="senior-name-color">${g.seniorName}</span>
-                                    ${g.eventName ? ' • <i class="fas fa-calendar me-1"></i>' + g.eventName : ''}
+                                    <span class="senior-name-color">${escapeHtml(g.seniorName)}</span>
+                                    ${g.eventName ? ' • <i class="fas fa-calendar me-1"></i>' + escapeHtml(g.eventName) : ''}
                                 </div>
                             </a>
                         `).join('');

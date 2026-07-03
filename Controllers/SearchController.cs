@@ -19,6 +19,8 @@ namespace VivuqeQRSystem.Controllers
         public async Task<IActionResult> Index(string q)
         {
             var viewModel = new SearchResultViewModel { Query = q ?? string.Empty };
+            var allowedEventId = await GetAllowedEventIdAsync();
+            var isAdmin = User.IsInRole("Admin");
 
             if (string.IsNullOrWhiteSpace(q) || q.Length < 2)
             {
@@ -31,7 +33,8 @@ namespace VivuqeQRSystem.Controllers
             var seniors = await _context.Seniors
                 .Include(s => s.Event)
                 .Include(s => s.Guests)
-                .Where(s => (s.Event != null && s.Event.IsActive) &&
+                .Where(s => (isAdmin || s.EventId == allowedEventId) &&
+                           (s.Event != null && s.Event.IsActive) &&
                            (s.Name.ToLower().Contains(searchTerm) ||
                            (s.PhoneNumber != null && s.PhoneNumber.Contains(searchTerm))))
                 .Take(20)
@@ -53,7 +56,8 @@ namespace VivuqeQRSystem.Controllers
             var guests = await _context.Guests
                 .Include(g => g.Senior)
                     .ThenInclude(s => s!.Event)
-                .Where(g => (g.Senior != null && g.Senior.Event != null && g.Senior.Event.IsActive) &&
+                .Where(g => (isAdmin || g.Senior!.EventId == allowedEventId) &&
+                           (g.Senior != null && g.Senior.Event != null && g.Senior.Event.IsActive) &&
                            (g.Name.ToLower().Contains(searchTerm) ||
                            (g.PhoneNumber != null && g.PhoneNumber.Contains(searchTerm))))
                 .Take(20)
@@ -81,6 +85,8 @@ namespace VivuqeQRSystem.Controllers
         [HttpGet]
         public async Task<IActionResult> SearchSeniors(string q)
         {
+            var allowedEventId = await GetAllowedEventIdAsync();
+            var isAdmin = User.IsInRole("Admin");
             if (string.IsNullOrWhiteSpace(q) || q.Length < 2)
             {
                 return Json(new { results = Array.Empty<object>() });
@@ -91,7 +97,8 @@ namespace VivuqeQRSystem.Controllers
             var seniors = await _context.Seniors
                 .Include(s => s.Event)
                 .Include(s => s.Guests)
-                .Where(s => (s.Event != null && s.Event.IsActive) &&
+                .Where(s => (isAdmin || s.EventId == allowedEventId) &&
+                           (s.Event != null && s.Event.IsActive) &&
                            (s.Name.ToLower().Contains(searchTerm) ||
                            (s.PhoneNumber != null && s.PhoneNumber.Contains(searchTerm))))
                 .Take(10)
@@ -115,6 +122,8 @@ namespace VivuqeQRSystem.Controllers
         [HttpGet]
         public async Task<IActionResult> SearchGuests(string q)
         {
+            var allowedEventId = await GetAllowedEventIdAsync();
+            var isAdmin = User.IsInRole("Admin");
             if (string.IsNullOrWhiteSpace(q) || q.Length < 2)
             {
                 return Json(new { results = Array.Empty<object>() });
@@ -125,7 +134,8 @@ namespace VivuqeQRSystem.Controllers
             var guests = await _context.Guests
                 .Include(g => g.Senior)
                     .ThenInclude(s => s!.Event)
-                .Where(g => (g.Senior != null && g.Senior.Event != null && g.Senior.Event.IsActive) &&
+                .Where(g => (isAdmin || g.Senior!.EventId == allowedEventId) &&
+                           (g.Senior != null && g.Senior.Event != null && g.Senior.Event.IsActive) &&
                            (g.Name.ToLower().Contains(searchTerm) ||
                            (g.PhoneNumber != null && g.PhoneNumber.Contains(searchTerm))))
                 .Take(10)
@@ -151,6 +161,8 @@ namespace VivuqeQRSystem.Controllers
         [HttpGet]
         public async Task<IActionResult> SearchAll(string q)
         {
+            var allowedEventId = await GetAllowedEventIdAsync();
+            var isAdmin = User.IsInRole("Admin");
             if (string.IsNullOrWhiteSpace(q) || q.Length < 2)
             {
                 return Json(new { results = Array.Empty<object>() });
@@ -161,7 +173,8 @@ namespace VivuqeQRSystem.Controllers
             // Search Seniors
             var seniors = await _context.Seniors
                 .Include(s => s.Event)
-                .Where(s => (s.Event != null && s.Event.IsActive) &&
+                .Where(s => (isAdmin || s.EventId == allowedEventId) &&
+                           (s.Event != null && s.Event.IsActive) &&
                            (s.Name.ToLower().Contains(searchTerm) ||
                            (s.PhoneNumber != null && s.PhoneNumber.Contains(searchTerm))))
                 .Take(5)
@@ -182,7 +195,8 @@ namespace VivuqeQRSystem.Controllers
             var guests = await _context.Guests
                 .Include(g => g.Senior)
                     .ThenInclude(s => s!.Event)
-                .Where(g => (g.Senior != null && g.Senior.Event != null && g.Senior.Event.IsActive) &&
+                .Where(g => (isAdmin || g.Senior!.EventId == allowedEventId) &&
+                           (g.Senior != null && g.Senior.Event != null && g.Senior.Event.IsActive) &&
                            (g.Name.ToLower().Contains(searchTerm) ||
                            (g.PhoneNumber != null && g.PhoneNumber.Contains(searchTerm))))
                 .Take(5)
@@ -202,6 +216,16 @@ namespace VivuqeQRSystem.Controllers
             // Combine and return
             var results = seniors.Cast<object>().Concat(guests.Cast<object>()).ToList();
             return Json(new { results });
+        }
+
+        private async Task<int?> GetAllowedEventIdAsync()
+        {
+            if (User.IsInRole("Admin")) return null;
+            var username = User.Identity?.Name;
+            return await _context.Users.AsNoTracking()
+                .Where(u => u.Username == username)
+                .Select(u => u.AssignedEventId)
+                .SingleOrDefaultAsync();
         }
     }
 }

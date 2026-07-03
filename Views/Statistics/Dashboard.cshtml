@@ -20,7 +20,7 @@
                             <label class="text-white-50 small mb-1">Filter by Event</label>
                             <select name="eventId" class="form-select" onchange="this.form.submit()">
                                 <option value="">All Events</option>
-                                @foreach (var evt in ViewBag.AllEvents as List<VivuqeQRSystem.Models.Event>)
+                                @foreach (var evt in (ViewBag.AllEvents as List<VivuqeQRSystem.Models.Event>) ?? new())
                                 {
                                     @if (Model.SelectedEvent?.EventId == evt.EventId)
                                     {

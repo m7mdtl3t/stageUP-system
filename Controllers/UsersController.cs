@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using VivuqeQRSystem.Data;
 using VivuqeQRSystem.Models;
 using VivuqeQRSystem.Services;
+using Microsoft.AspNetCore.Identity;
 
 namespace VivuqeQRSystem.Controllers
 {
@@ -12,11 +13,14 @@ namespace VivuqeQRSystem.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly IAuditService _auditService;
+        private readonly IPasswordHasher<User> _passwordHasher;
+        private static readonly string[] AllowedRoles = ["Admin", "User", "Senior"];
 
-        public UsersController(ApplicationDbContext context, IAuditService auditService)
+        public UsersController(ApplicationDbContext context, IAuditService auditService, IPasswordHasher<User> passwordHasher)
         {
             _context = context;
             _auditService = auditService;
+            _passwordHasher = passwordHasher;
         }
 
         // GET: Users
@@ -92,6 +96,9 @@ namespace VivuqeQRSystem.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create([Bind("Username,Password,Role,AssignedEventId")] User user)
         {
+            if (!AllowedRoles.Contains(user.Role))
+                ModelState.AddModelError(nameof(Models.User.Role), "Invalid role.");
+
             if (ModelState.IsValid)
             {
                 if (await _context.Users.AnyAsync(u => u.Username == user.Username))
@@ -101,6 +108,7 @@ namespace VivuqeQRSystem.Controllers
                     return View(user);
                 }
 
+                user.Password = _passwordHasher.HashPassword(user, user.Password);
                 _context.Add(user);
                 await _context.SaveChangesAsync();
                 
@@ -118,8 +126,9 @@ namespace VivuqeQRSystem.Controllers
         {
             if (id == null) return NotFound();
 
-            var user = await _context.Users.FindAsync(id);
+            var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return NotFound();
+            user.Password = string.Empty;
             ViewBag.Events = _context.Events.Select(e => new { e.EventId, e.Name }).ToList();
             return View(user);
         }
@@ -131,11 +140,22 @@ namespace VivuqeQRSystem.Controllers
         {
             if (id != user.Id) return NotFound();
 
+            if (string.IsNullOrWhiteSpace(user.Password))
+                ModelState.Remove(nameof(Models.User.Password));
+            if (!AllowedRoles.Contains(user.Role))
+                ModelState.AddModelError(nameof(Models.User.Role), "Invalid role.");
+
             if (ModelState.IsValid)
             {
                 try
                 {
-                    _context.Update(user);
+                    var existing = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
+                    if (existing == null) return NotFound();
+                    existing.Username = user.Username;
+                    existing.Role = user.Role;
+                    existing.AssignedEventId = user.AssignedEventId;
+                    if (!string.IsNullOrWhiteSpace(user.Password))
+                        existing.Password = _passwordHasher.HashPassword(existing, user.Password);
                     await _context.SaveChangesAsync();
                     
                     // Log Audit

@@ -361,3 +361,27 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# SQLite runtime database
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# ASP.NET Core Data Protection keys
+keys/
+
+# Local environment and secret files
+.env
+.env.*
+!.env.example
+appsettings.Development.json
+appsettings.Local.json
+
+# Runtime-generated files
+wwwroot/qrcodes/
+
+# All files currently stored here are runtime event-logo uploads.
+wwwroot/images/events/

@@ -1,0 +1,113 @@
+@model VivuqeQRSystem.Controllers.ScannerPageViewModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#111827" />
+    <title>StageUP Scanner</title>
+    <link rel="stylesheet" href="~/css/scanner.css" asp-append-version="true" />
+</head>
+<body>
+    <main id="scannerApp"
+          class="scanner-app"
+          data-event-id="@(Model.EventId?.ToString() ?? string.Empty)"
+          data-check-in-url="@Url.Action("CheckIn", "Scanner")"
+          data-stats-url="@Url.Action("Stats", "Scanner")">
+        <header class="scanner-header">
+            <a class="brand" href="/" aria-label="العودة للرئيسية">
+                <img src="~/images/stageup_logo.png" alt="StageUP" />
+                <span>Scanner</span>
+            </a>
+            <span id="connectionBadge" class="connection-badge online">
+                <span class="connection-dot"></span>
+                متصل
+            </span>
+        </header>
+
+        @if (User.IsInRole("Admin") && Model.Events.Count > 1)
+        {
+            <label class="event-picker">
+                <span>الفعالية</span>
+                <select id="eventSelect">
+                    @foreach (var item in Model.Events)
+                    {
+                        <option value="@item.EventId" selected="@(item.EventId == Model.EventId)">
+                            @item.Name @(item.IsActive ? string.Empty : "(متوقفة)")
+                        </option>
+                    }
+                </select>
+            </label>
+        }
+
+        <section class="event-summary">
+            <div>
+                <span class="summary-label">الفعالية الحالية</span>
+                <strong>@Model.EventName</strong>
+            </div>
+            <div class="attendance-count">
+                <span id="attendedCount">—</span>
+                <small>حضروا</small>
+            </div>
+        </section>
+
+        @if (!Model.EventId.HasValue)
+        {
+            <section class="empty-state">
+                <h1>لا توجد فعالية متاحة</h1>
+                <p>أنشئ فعالية أو اربط حساب الموظف بفعالية ثم افتح الاسكانر مرة أخرى.</p>
+            </section>
+        }
+        else
+        {
+            @if (!Model.IsActive)
+            {
+                <div class="inactive-warning">الفعالية متوقفة، ولن يتم قبول أي تذكرة.</div>
+            }
+
+            <section class="scanner-card">
+                <div id="reader" aria-label="كاميرا مسح QR"></div>
+                <div id="cameraPlaceholder" class="camera-placeholder">
+                    <div class="qr-symbol">⌗</div>
+                    <p>اضغط تشغيل الكاميرا ووجّهها نحو QR التذكرة</p>
+                </div>
+            </section>
+
+            <section class="scanner-actions">
+                <button id="startScanner" class="primary-button" type="button">تشغيل الكاميرا</button>
+                <button id="stopScanner" class="secondary-button" type="button" hidden>إيقاف الكاميرا</button>
+                <button id="torchButton" class="secondary-button" type="button" hidden>تشغيل الفلاش</button>
+            </section>
+
+            <details class="manual-entry">
+                <summary>إدخال كود التذكرة يدويًا</summary>
+                <form id="manualForm">
+                    <input id="manualCode" type="text" inputmode="text" autocomplete="off" placeholder="الصق رابط أو كود التذكرة" />
+                    <button type="submit">فحص التذكرة</button>
+                </form>
+            </details>
+        }
+
+        <div id="resultOverlay" class="result-overlay" aria-live="assertive" hidden>
+            <div class="result-panel">
+                <div id="resultIcon" class="result-icon"></div>
+                <h1 id="resultTitle"></h1>
+                <strong id="guestName" class="guest-name"></strong>
+                <p id="seniorName" class="senior-name"></p>
+                <p id="resultMessage" class="result-message"></p>
+                <p id="attendanceTime" class="attendance-time"></p>
+                <button id="closeResult" type="button">المسح التالي</button>
+            </div>
+        </div>
+
+        <div id="toast" class="toast" aria-live="polite" hidden></div>
+        <form id="antiforgeryForm" hidden>@Html.AntiForgeryToken()</form>
+    </main>
+
+    <script src="~/lib/html5-qrcode/html5-qrcode.min.js"></script>
+    <script src="~/js/scanner.js" asp-append-version="true"></script>
+</body>
+</html>

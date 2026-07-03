@@ -6,6 +6,9 @@ using System.Security.Claims;
 using VivuqeQRSystem.Data;
 using VivuqeQRSystem.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
+using System.Security.Cryptography;
+using System.Text;
 
 using VivuqeQRSystem.Services;
 
@@ -15,11 +18,13 @@ namespace VivuqeQRSystem.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly IAuditService _auditService;
+        private readonly IPasswordHasher<User> _passwordHasher;
 
-        public AccountController(ApplicationDbContext context, IAuditService auditService)
+        public AccountController(ApplicationDbContext context, IAuditService auditService, IPasswordHasher<User> passwordHasher)
         {
             _context = context;
             _auditService = auditService;
+            _passwordHasher = passwordHasher;
         }
 
         [HttpGet]
@@ -29,6 +34,7 @@ namespace VivuqeQRSystem.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Login(string username, string password, string? returnUrl = null)
         {
             if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
@@ -39,12 +45,38 @@ namespace VivuqeQRSystem.Controllers
 
             var user = await _context.Users.SingleOrDefaultAsync(u => u.Username == username);
             
-            // For this specific request, checking plain text or simple equality as requested for "admin - user".
-            // In a real app we'd use BCrypt or similar.
-            if (user == null || user.Password != password)
+            if (user == null)
             {
                 ViewBag.Error = "Invalid credentials";
                 return View();
+            }
+
+            var storedValueIsIdentityHash = IsIdentityPasswordHash(user.Password);
+            var verification = storedValueIsIdentityHash
+                ? _passwordHasher.VerifyHashedPassword(user, user.Password, password)
+                : PasswordVerificationResult.Failed;
+
+            // Temporary compatibility path for rows created by the old plaintext-password system.
+            // Remove this branch after every legacy user has logged in once or reset their password.
+            if (!storedValueIsIdentityHash
+                && IsKnownLegacyPlainTextValue(user.Password)
+                && FixedTimeEquals(user.Password, password))
+            {
+                user.Password = _passwordHasher.HashPassword(user, password);
+                await _context.SaveChangesAsync();
+                verification = PasswordVerificationResult.Success;
+            }
+
+            if (verification == PasswordVerificationResult.Failed)
+            {
+                ViewBag.Error = "Invalid credentials";
+                return View();
+            }
+
+            if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                user.Password = _passwordHasher.HashPassword(user, password);
+                await _context.SaveChangesAsync();
             }
 
             // Create claims
@@ -83,12 +115,42 @@ namespace VivuqeQRSystem.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()
         {
             var username = User.Identity?.Name ?? "Unknown";
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await _auditService.LogAsync("Logout", "User", username, $"User '{username}' logged out");
             return RedirectToAction("Login");
+        }
+
+        private static bool IsIdentityPasswordHash(string storedValue)
+        {
+            if (string.IsNullOrWhiteSpace(storedValue)) return false;
+            try
+            {
+                var bytes = Convert.FromBase64String(storedValue);
+                return bytes.Length > 0 && (bytes[0] == 0x00 || bytes[0] == 0x01);
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        private static bool IsKnownLegacyPlainTextValue(string storedValue)
+        {
+            return !string.IsNullOrEmpty(storedValue)
+                && storedValue.Length <= 256
+                && storedValue.All(c => !char.IsControl(c));
+        }
+
+        private static bool FixedTimeEquals(string left, string right)
+        {
+            var leftBytes = Encoding.UTF8.GetBytes(left);
+            var rightBytes = Encoding.UTF8.GetBytes(right);
+            return leftBytes.Length == rightBytes.Length
+                && CryptographicOperations.FixedTimeEquals(leftBytes, rightBytes);
         }
     }
 }

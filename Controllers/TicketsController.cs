@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using QRCoder;
 using VivuqeQRSystem.Data;
 using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Authorization;
 
 namespace VivuqeQRSystem.Controllers
 {
@@ -28,7 +29,7 @@ namespace VivuqeQRSystem.Controllers
 
             var guest = await _context.Guests
                 .Include(g => g.Senior)
-                .ThenInclude(s => s.Event)
+                .ThenInclude(s => s!.Event)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(g => g.TicketToken == token);
 
@@ -47,12 +48,9 @@ namespace VivuqeQRSystem.Controllers
 
             if (guest == null) return NotFound();
 
-            // Link to Senior Details with highlightGuest parameter (Admin/Door view)
             var publicHost = _configuration["PublicHost"];
             var host = !string.IsNullOrWhiteSpace(publicHost) ? publicHost : $"{Request.Scheme}://{Request.Host}";
-            
-            // This URL is what the scanner (Admin/User) will open
-            var url = $"{host}/Seniors/Details/{guest.SeniorId}?highlightGuest={guest.GuestId}&autoMark=true";
+            var url = $"{host}/Ticket/Scan/{token}";
 
             using var generator = new QRCodeGenerator();
             using QRCodeData data = generator.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
@@ -60,6 +58,35 @@ namespace VivuqeQRSystem.Controllers
             var pngBytes = qrPng.GetGraphic(20);
 
             return File(pngBytes, "image/png", $"Ticket_{token}.png");
+        }
+
+        [Authorize(Roles = "Admin,User")]
+        [HttpGet("Ticket/Scan/{token}")]
+        public async Task<IActionResult> Scan(string token)
+        {
+            var guest = await _context.Guests
+                .Include(g => g.Senior)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(g => g.TicketToken == token);
+
+            if (guest?.Senior == null) return NotFound();
+
+            if (User.IsInRole("User"))
+            {
+                var username = User.Identity?.Name;
+                var assignedEventId = await _context.Users
+                    .Where(u => u.Username == username)
+                    .Select(u => u.AssignedEventId)
+                    .SingleOrDefaultAsync();
+                if (!assignedEventId.HasValue || assignedEventId != guest.Senior.EventId)
+                    return Forbid();
+            }
+
+            return RedirectToAction("Details", "Seniors", new
+            {
+                id = guest.SeniorId,
+                highlightGuest = guest.GuestId
+            });
         }
     }
 }
