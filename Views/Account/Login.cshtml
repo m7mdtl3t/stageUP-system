@@ -181,6 +181,7 @@
         }
 
         <form method="post" action="/Account/Login">
+            @Html.AntiForgeryToken()
             <input type="hidden" name="returnUrl" value="@Context.Request.Query["returnUrl"]" />
             
             <div class="mb-4 position-relative input-group">

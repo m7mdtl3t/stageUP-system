@@ -2,14 +2,20 @@ using VivuqeQRSystem.Data;
 using VivuqeQRSystem.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-builder.Services.AddControllersWithViews();
+builder.Services.AddControllersWithViews(options =>
+{
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+});
 builder.Services.AddSignalR();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<VivuqeQRSystem.Services.IAuditService, VivuqeQRSystem.Services.AuditService>();
+builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
     
 builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -18,7 +24,9 @@ builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.C
         options.ExpireTimeSpan = TimeSpan.FromDays(30);
         options.SlidingExpiration = true;
         options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
     });
 
@@ -66,10 +74,10 @@ using (var scope = app.Services.CreateScope())
     {
         db.Database.Migrate();
     }
-    catch
+    catch (Exception ex)
     {
-        // If migration fails (e.g., database was created with EnsureCreated), just ensure tables exist
-        db.Database.EnsureCreated();
+        app.Logger.LogCritical(ex, "Database migration failed.");
+        throw;
     }
 
     var seedEnabled = app.Configuration.GetValue<bool?>("SeedOnStartup") ?? false;
@@ -91,22 +99,18 @@ using (var scope = app.Services.CreateScope())
         db.SaveChanges();
     }
 
-    // Seed default user if not exists or update role
-    var adminUser = db.Users.FirstOrDefault(u => u.Username == "admin");
-    if (adminUser == null)
+    // Provisioning is opt-in and reads credentials only from the process environment.
+    var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+    var bootstrapAdminEmail = Environment.GetEnvironmentVariable("VIVUQE_ADMIN_EMAIL");
+    var bootstrapAdminPassword = Environment.GetEnvironmentVariable("VIVUQE_ADMIN_PASSWORD");
+    var hasBootstrapCredentials = !string.IsNullOrWhiteSpace(bootstrapAdminEmail)
+        && !string.IsNullOrWhiteSpace(bootstrapAdminPassword);
+
+    if (hasBootstrapCredentials && !db.Users.Any(u => u.Role == "Admin"))
     {
-        db.Users.Add(new User { Username = "admin", Password = "user", Role = "Admin" });
-        db.SaveChanges();
-    }
-    else if (adminUser.Role != "Admin")
-    {
-        adminUser.Role = "Admin";
-        db.SaveChanges();
-    }
-    // Seed standard user
-    if (!db.Users.Any(u => u.Username == "user"))
-    {
-        db.Users.Add(new User { Username = "user", Password = "user", Role = "User" });
+        var adminUser = new User { Username = bootstrapAdminEmail!.Trim(), Role = "Admin" };
+        adminUser.Password = passwordHasher.HashPassword(adminUser, bootstrapAdminPassword!);
+        db.Users.Add(adminUser);
         db.SaveChanges();
     }
 }

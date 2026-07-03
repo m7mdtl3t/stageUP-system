@@ -279,7 +279,7 @@
 
 @section Scripts {
     <script>
-        // Highlight guest from search AND Auto-Mark Attendance
+        // Highlight the ticket selected by search or QR scan.
         document.addEventListener('DOMContentLoaded', function() {
             const urlParams = new URLSearchParams(window.location.search);
             const highlightGuestId = urlParams.get('highlightGuest');
@@ -295,24 +295,6 @@
                         guestRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }, 300);
                     
-                    // 3. Double-Scan Alert (Logic moved to server for mark, but check here for alert)
-                    const autoMark = urlParams.get('autoMark');
-                    const isAlreadyAttended = guestRow.querySelector('.badge.bg-success') !== null;
-                    const attendedTime = guestRow.querySelector('td:nth-child(4)')?.innerText.trim();
-
-                    // If it was ALREADY attended BEFORE this request hit the server (or if it's still being shown as such)
-                    // Note: Since server marks it before rendering, 'isAlreadyAttended' will be true.
-                    // We need to know if it was marked *just now* or *previously*.
-                    // Actually, let's just show the alert if it's attended and there's no success message.
-                    const hasSuccess = document.querySelector('.alert-success') !== null;
-
-                    if (isAlreadyAttended && autoMark === 'true' && !hasSuccess) {
-                        // ALREADY SCANNED PREVIOUSLY! Show Error
-                        alert(`⚠️ STOP! ALREADY SCANNED!\n\nThis guest entered at: ${attendedTime}\n\nDO NOT ENTER AGAIN.`);
-                        guestRow.style.backgroundColor = '#ffcccc'; // Red highlight
-                        guestRow.style.border = '2px solid red';
-                    }
-
                     // Remove highlight after 5 seconds
                     setTimeout(() => {
                         guestRow.classList.remove('guest-highlight');

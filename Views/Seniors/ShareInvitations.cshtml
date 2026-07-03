@@ -112,12 +112,12 @@
 @section Scripts {
     <script>
         // Event details for the message
-        const eventName = '@Html.Raw(eventName.Replace("'", "\\'"))';
+        const eventName = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventName));
         // Date formatting for message
-        const eventDate = '@Html.Raw(eventDate.Replace("'", "\\'"))';
-        const eventLocation = '@Html.Raw(eventLocation.Replace("'", "\\'"))';
-        const eventTime = '@Html.Raw(eventTime.Replace("'", "\\'"))';
-        const welcomeMsg = '@Html.Raw(welcomeMsg.Replace("'", "\\'"))';
+        const eventDate = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventDate));
+        const eventLocation = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventLocation));
+        const eventTime = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventTime));
+        const welcomeMsg = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(welcomeMsg));
         // Base URL for ticket links
         const baseUrl = window.location.origin;
         

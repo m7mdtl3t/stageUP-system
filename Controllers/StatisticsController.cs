@@ -6,7 +6,7 @@ using VivuqeQRSystem.Models;
 
 namespace VivuqeQRSystem.Controllers
 {
-    [Authorize]
+    [Authorize(Roles = "Admin")]
     public class StatisticsController : Controller
     {
         private readonly ApplicationDbContext _context;
