@@ -84,7 +84,8 @@
         if (Number.isNaN(date.getTime())) return "";
         return new Intl.DateTimeFormat("ar-EG", {
             hour: "numeric",
-            minute: "2-digit"
+            minute: "2-digit",
+            timeZone: "Africa/Cairo"
         }).format(date);
     }
 
@@ -116,7 +117,6 @@
 
         if (isSuccess) playSuccess(); else playError();
 
-        window.setTimeout(closeResult, isSuccess ? 1700 : 2600);
     }
 
     function closeResult() {

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VivuqeQRSystem.Data;
+using VivuqeQRSystem.Helpers;
 using VivuqeQRSystem.Models;
 
 namespace VivuqeQRSystem.Controllers
@@ -108,7 +109,7 @@ namespace VivuqeQRSystem.Controllers
             var scopeAttendedGuests = scopeGuests.Where(g => g.IsAttended && g.AttendanceTime.HasValue).ToList();
 
             viewModel.HourlyAttendance = scopeAttendedGuests
-                .GroupBy(g => g.AttendanceTime!.Value.Hour)
+                .GroupBy(g => EgyptTime.FromUtc(g.AttendanceTime!.Value).Hour)
                 .Select(group => new HourlyAttendanceData
                 {
                     Hour = $"{group.Key:D2}:00",
@@ -141,10 +142,10 @@ namespace VivuqeQRSystem.Controllers
                 .ToList();
 
             // 4. Daily Attendance (Based on Scope)
-            var ninetyDaysAgo = DateTime.Now.AddDays(-90);
+            var ninetyDaysAgo = DateTime.UtcNow.AddDays(-90);
             viewModel.DailyAttendance = scopeAttendedGuests
-                .Where(g => g.AttendanceTime!.Value >= ninetyDaysAgo)
-                .GroupBy(g => g.AttendanceTime!.Value.Date)
+                .Where(g => EgyptTime.AsUtc(g.AttendanceTime!.Value) >= ninetyDaysAgo)
+                .GroupBy(g => EgyptTime.FromUtc(g.AttendanceTime!.Value).Date)
                 .Select(group => new DailyAttendanceData
                 {
                     Date = group.Key.ToString("MMM dd"),
@@ -156,10 +157,10 @@ namespace VivuqeQRSystem.Controllers
             // 5. Attendance Distribution (Based on Scope)
             viewModel.Distribution = new AttendanceDistribution
             {
-                Morning = scopeAttendedGuests.Count(g => g.AttendanceTime!.Value.Hour >= 6 && g.AttendanceTime.Value.Hour < 12),
-                Afternoon = scopeAttendedGuests.Count(g => g.AttendanceTime!.Value.Hour >= 12 && g.AttendanceTime.Value.Hour < 18),
-                Evening = scopeAttendedGuests.Count(g => g.AttendanceTime!.Value.Hour >= 18 && g.AttendanceTime.Value.Hour < 24),
-                Night = scopeAttendedGuests.Count(g => g.AttendanceTime!.Value.Hour >= 0 && g.AttendanceTime.Value.Hour < 6)
+                Morning = scopeAttendedGuests.Count(g => EgyptTime.FromUtc(g.AttendanceTime!.Value).Hour is >= 6 and < 12),
+                Afternoon = scopeAttendedGuests.Count(g => EgyptTime.FromUtc(g.AttendanceTime!.Value).Hour is >= 12 and < 18),
+                Evening = scopeAttendedGuests.Count(g => EgyptTime.FromUtc(g.AttendanceTime!.Value).Hour is >= 18 and < 24),
+                Night = scopeAttendedGuests.Count(g => EgyptTime.FromUtc(g.AttendanceTime!.Value).Hour is >= 0 and < 6)
             };
 
             // 6. Top Events (Always global context)
@@ -199,14 +200,14 @@ namespace VivuqeQRSystem.Controllers
 
         private string GetTimeAgo(DateTime datetime)
         {
-            var timeSpan = DateTime.Now - datetime;
+            var timeSpan = DateTime.UtcNow - EgyptTime.AsUtc(datetime);
             
             if (timeSpan.TotalMinutes < 1) return "Just now";
             if (timeSpan.TotalMinutes < 60) return $"{(int)timeSpan.TotalMinutes} min ago";
             if (timeSpan.TotalHours < 24) return $"{(int)timeSpan.TotalHours} hr ago";
             if (timeSpan.TotalDays < 7) return $"{(int)timeSpan.TotalDays} days ago";
             
-            return datetime.ToString("MMM dd, yyyy");
+            return EgyptTime.FromUtc(datetime).ToString("MMM dd, yyyy");
         }
     }
 }

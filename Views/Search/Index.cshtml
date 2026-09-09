@@ -176,7 +176,7 @@
                                             @if (guest.AttendanceTime.HasValue)
                                             {
                                                 <small class="d-block text-white-50 mt-1">
-                                                    @guest.AttendanceTime.Value.ToLocalTime().ToString("g")
+                                                    @EgyptTime.FromUtc(guest.AttendanceTime.Value).ToString("g")
                                                 </small>
                                             }
                                         }

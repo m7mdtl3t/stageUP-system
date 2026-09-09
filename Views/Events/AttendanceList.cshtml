@@ -42,8 +42,8 @@
                                 {
                                     <tr>
                                         <td class="text-success fw-bold">
-                                            @g.AttendanceTime?.AddHours(2).ToString("hh:mm tt")
-                                            <div class="small text-muted fw-normal">@g.AttendanceTime?.AddHours(2).ToString("MMM dd")</div>
+                                            @(g.AttendanceTime.HasValue ? EgyptTime.FromUtc(g.AttendanceTime.Value).ToString("hh:mm tt") : "")
+                                            <div class="small text-muted fw-normal">@(g.AttendanceTime.HasValue ? EgyptTime.FromUtc(g.AttendanceTime.Value).ToString("MMM dd") : "")</div>
                                         </td>
                                         <td>
                                             <div class="fw-bold">@g.Name</div>
