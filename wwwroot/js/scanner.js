@@ -80,7 +80,9 @@
 
     function formatTime(value) {
         if (!value) return "";
-        const date = new Date(value);
+        const text = String(value).trim();
+        const hasTimeZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(text);
+        const date = new Date(hasTimeZone ? text : `${text}Z`);
         if (Number.isNaN(date.getTime())) return "";
         return new Intl.DateTimeFormat("ar-EG", {
             hour: "numeric",

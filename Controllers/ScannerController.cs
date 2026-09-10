@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -234,9 +235,21 @@ namespace VivuqeQRSystem.Controllers
                 message,
                 guestName,
                 seniorName,
-                attendanceTime,
+                attendanceTime = ToUtcIsoString(attendanceTime),
                 attendedCount
             };
+        }
+
+        private static string? ToUtcIsoString(DateTime? value)
+        {
+            if (!value.HasValue)
+                return null;
+
+            var utc = value.Value.Kind == DateTimeKind.Utc
+                ? value.Value
+                : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc);
+
+            return utc.ToString("O", CultureInfo.InvariantCulture);
         }
     }
 
