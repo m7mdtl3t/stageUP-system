@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authentication;
+using System.Security.Claims;
+using VivuqeQRSystem.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,7 +31,58 @@ builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.C
             ? CookieSecurePolicy.SameAsRequest
             : CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var issuedUtc = context.Properties.IssuedUtc;
+            if (issuedUtc.HasValue && DateTimeOffset.UtcNow - issuedUtc.Value < TimeSpan.FromMinutes(5))
+                return;
+
+            var idValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(idValue, out var userId))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync();
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
+            var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId);
+            if (user == null || !user.IsActive)
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync();
+                return;
+            }
+
+            var identity = context.Principal?.Identity as ClaimsIdentity;
+            if (identity == null)
+                return;
+
+            foreach (var claim in identity.FindAll(ClaimTypes.Role).ToList())
+                identity.RemoveClaim(claim);
+            foreach (var claim in identity.FindAll(AppPermissions.ClaimType).ToList())
+                identity.RemoveClaim(claim);
+            foreach (var claim in identity.FindAll("FullName").ToList())
+                identity.RemoveClaim(claim);
+
+            identity.AddClaim(new Claim(ClaimTypes.Role, user.Role));
+            identity.AddClaim(new Claim("FullName", string.IsNullOrWhiteSpace(user.FullName) ? user.Username : user.FullName));
+            identity.AddClaims(AppPermissions.CreateClaims(user));
+
+            context.Properties.IssuedUtc = DateTimeOffset.UtcNow;
+            context.ShouldRenew = true;
+        };
     });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(AppPermissions.FinanceAddPolicy, policy =>
+        policy.RequireAssertion(context => AppPermissions.Has(context.User, AppPermissions.FinanceAdd)));
+    options.AddPolicy(AppPermissions.FinanceViewPolicy, policy =>
+        policy.RequireAssertion(context => AppPermissions.Has(context.User, AppPermissions.FinanceView)));
+    options.AddPolicy(AppPermissions.FinanceManagePolicy, policy =>
+        policy.RequireAssertion(context => AppPermissions.Has(context.User, AppPermissions.FinanceManage)));
+});
 
 // Add Data Protection for persistent keys
 var keysPath = builder.Environment.IsDevelopment() 
@@ -108,7 +162,16 @@ using (var scope = app.Services.CreateScope())
 
     if (hasBootstrapCredentials && !db.Users.Any(u => u.Role == "Admin"))
     {
-        var adminUser = new User { Username = bootstrapAdminEmail!.Trim(), Role = "Admin" };
+        var adminUser = new User
+        {
+            FullName = bootstrapAdminEmail!.Trim(),
+            Username = bootstrapAdminEmail.Trim(),
+            Role = "Admin",
+            IsActive = true,
+            CanAddFinance = true,
+            CanViewFinance = true,
+            CanManageFinance = true
+        };
         adminUser.Password = passwordHasher.HashPassword(adminUser, bootstrapAdminPassword!);
         db.Users.Add(adminUser);
         db.SaveChanges();

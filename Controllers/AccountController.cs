@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 using VivuqeQRSystem.Services;
+using VivuqeQRSystem.Authorization;
 
 namespace VivuqeQRSystem.Controllers
 {
@@ -51,6 +52,12 @@ namespace VivuqeQRSystem.Controllers
                 return View();
             }
 
+            if (!user.IsActive)
+            {
+                ViewBag.Error = "This account is disabled. Contact the administrator.";
+                return View();
+            }
+
             var storedValueIsIdentityHash = IsIdentityPasswordHash(user.Password);
             var verification = storedValueIsIdentityHash
                 ? _passwordHasher.VerifyHashedPassword(user, user.Password, password)
@@ -84,8 +91,10 @@ namespace VivuqeQRSystem.Controllers
             {
                 new Claim(ClaimTypes.Name, user.Username),
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                new Claim(ClaimTypes.Role, user.Role)
+                new Claim(ClaimTypes.Role, user.Role),
+                new Claim("FullName", string.IsNullOrWhiteSpace(user.FullName) ? user.Username : user.FullName)
             };
+            claims.AddRange(AppPermissions.CreateClaims(user));
 
             var claimsIdentity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
             var authProperties = new AuthenticationProperties

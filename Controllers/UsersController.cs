@@ -94,13 +94,17 @@ namespace VivuqeQRSystem.Controllers
         // POST: Users/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("Username,Password,Role,AssignedEventId")] User user)
+        public async Task<IActionResult> Create([Bind("FullName,Username,Password,Role,IsActive,CanAddFinance,CanViewFinance,CanManageFinance,AssignedEventId")] User user)
         {
             if (!AllowedRoles.Contains(user.Role))
                 ModelState.AddModelError(nameof(Models.User.Role), "Invalid role.");
+            if (string.IsNullOrWhiteSpace(user.FullName))
+                ModelState.AddModelError(nameof(Models.User.FullName), "Employee name is required.");
 
             if (ModelState.IsValid)
             {
+                user.FullName = user.FullName.Trim();
+                user.Username = user.Username.Trim();
                 if (await _context.Users.AnyAsync(u => u.Username == user.Username))
                 {
                     ModelState.AddModelError("Username", "Username already exists.");
@@ -108,6 +112,7 @@ namespace VivuqeQRSystem.Controllers
                     return View(user);
                 }
 
+                NormalizePermissions(user);
                 user.Password = _passwordHasher.HashPassword(user, user.Password);
                 _context.Add(user);
                 await _context.SaveChangesAsync();
@@ -136,24 +141,42 @@ namespace VivuqeQRSystem.Controllers
         // POST: Users/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("Id,Username,Password,Role,AssignedEventId")] User user)
+        public async Task<IActionResult> Edit(int id, [Bind("Id,Username,FullName,Password,Role,IsActive,CanAddFinance,CanViewFinance,CanManageFinance,AssignedEventId")] User user)
         {
             if (id != user.Id) return NotFound();
+
+            var existing = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (existing == null) return NotFound();
+            user.Username = existing.Username;
 
             if (string.IsNullOrWhiteSpace(user.Password))
                 ModelState.Remove(nameof(Models.User.Password));
             if (!AllowedRoles.Contains(user.Role))
                 ModelState.AddModelError(nameof(Models.User.Role), "Invalid role.");
+            if (string.IsNullOrWhiteSpace(user.FullName))
+                ModelState.AddModelError(nameof(Models.User.FullName), "Employee name is required.");
+
+            var currentUsername = User.Identity?.Name;
+            if (string.Equals(existing.Username, currentUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!user.IsActive)
+                    ModelState.AddModelError(nameof(Models.User.IsActive), "You cannot disable your own account.");
+                if (user.Role != "Admin")
+                    ModelState.AddModelError(nameof(Models.User.Role), "You cannot remove your own Admin role.");
+            }
 
             if (ModelState.IsValid)
             {
                 try
                 {
-                    var existing = await _context.Users.FirstOrDefaultAsync(u => u.Id == id);
-                    if (existing == null) return NotFound();
-                    existing.Username = user.Username;
+                    existing.FullName = user.FullName.Trim();
                     existing.Role = user.Role;
+                    existing.IsActive = user.IsActive;
+                    existing.CanAddFinance = user.CanAddFinance;
+                    existing.CanViewFinance = user.CanViewFinance;
+                    existing.CanManageFinance = user.CanManageFinance;
                     existing.AssignedEventId = user.AssignedEventId;
+                    NormalizePermissions(existing);
                     if (!string.IsNullOrWhiteSpace(user.Password))
                         existing.Password = _passwordHasher.HashPassword(existing, user.Password);
                     await _context.SaveChangesAsync();
@@ -196,6 +219,23 @@ namespace VivuqeQRSystem.Controllers
                 await _auditService.LogAsync("Delete", "User", id.ToString(), $"Deleted user '{user.Username}'");
             }
             return RedirectToAction(nameof(Index));
+        }
+
+        private static void NormalizePermissions(User user)
+        {
+            if (user.Role == "Admin")
+            {
+                user.CanAddFinance = true;
+                user.CanViewFinance = true;
+                user.CanManageFinance = true;
+                return;
+            }
+
+            if (user.CanManageFinance)
+            {
+                user.CanAddFinance = true;
+                user.CanViewFinance = true;
+            }
         }
     }
 }

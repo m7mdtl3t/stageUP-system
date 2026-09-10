@@ -5,7 +5,7 @@
 }
 
 <div class="row justify-content-center">
-    <div class="col-md-6">
+    <div class="col-md-8 col-lg-7">
         <div class="card vivuqe-card">
             <div class="card-header">
                 <h3 class="mb-0">Edit User: @Model.Username</h3>
@@ -15,6 +15,12 @@
                     <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
                     <input type="hidden" asp-for="Id" />
                     <input type="hidden" asp-for="Username" /> <!-- Username is not editable -->
+
+                    <div class="mb-3">
+                        <label asp-for="FullName" class="form-label">Employee Name</label>
+                        <input asp-for="FullName" class="form-control" autocomplete="name" />
+                        <span asp-validation-for="FullName" class="text-danger"></span>
+                    </div>
                     
                     <div class="mb-3">
                         <label class="form-label">Username</label>
@@ -38,11 +44,38 @@
                         <span asp-validation-for="Role" class="text-danger"></span>
                     </div>
 
-                    <div class="mb-4" id="eventSection" style="@(Model.Role == "Senior" ? "display:block;" : "display:none;")">
-                        <label asp-for="AssignedEventId" class="form-label">Assign Event (For Senior Role)</label>
+                    <div class="mb-4" id="eventSection" style="@(Model.Role == "Admin" ? "display:none;" : "display:block;")">
+                        <label asp-for="AssignedEventId" class="form-label">Assigned Event (Optional)</label>
                         <select asp-for="AssignedEventId" class="form-select" asp-items="@(new SelectList(ViewBag.Events, "EventId", "Name", Model.AssignedEventId))">
                             <option value="">-- Select Event --</option>
                         </select>
+                        <div class="form-text">Use this when the account should work on one specific event.</div>
+                    </div>
+
+                    <div class="form-check form-switch mb-4">
+                        <input asp-for="IsActive" class="form-check-input" />
+                        <label asp-for="IsActive" class="form-check-label">Active Account</label>
+                        <span asp-validation-for="IsActive" class="text-danger d-block"></span>
+                        <div class="form-text">A disabled account is signed out within five minutes.</div>
+                    </div>
+
+                    <div id="permissionsSection" class="rounded-3 p-3 mb-4" style="background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16);">
+                        <h5 class="mb-2"><i class="fas fa-coins me-2 text-warning"></i>Finance Permissions</h5>
+                        <p id="adminPermissionsNote" class="small text-success mb-3" hidden>Admin accounts automatically have full finance access.</p>
+                        <div id="financePermissionChecks">
+                            <div class="form-check mb-2">
+                                <input asp-for="CanAddFinance" class="form-check-input" />
+                                <label asp-for="CanAddFinance" class="form-check-label">Record income and expenses</label>
+                            </div>
+                            <div class="form-check mb-2">
+                                <input asp-for="CanViewFinance" class="form-check-input" />
+                                <label asp-for="CanViewFinance" class="form-check-label">View balances, event profits and reports</label>
+                            </div>
+                            <div class="form-check">
+                                <input asp-for="CanManageFinance" class="form-check-input" />
+                                <label asp-for="CanManageFinance" class="form-check-label">Manage, approve and cancel financial transactions</label>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="d-grid gap-2">
@@ -58,13 +91,17 @@
 @section Scripts {
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
     <script>
-        document.getElementById('roleSelect').addEventListener('change', function() {
+        function updateRoleSections() {
+            var roleSelect = document.getElementById('roleSelect');
             var eventSection = document.getElementById('eventSection');
-            if (this.value === 'Senior') {
-                eventSection.style.display = 'block';
-            } else {
-                eventSection.style.display = 'none';
-            }
-        });
+            var checks = document.getElementById('financePermissionChecks');
+            var note = document.getElementById('adminPermissionsNote');
+            var isAdmin = roleSelect.value === 'Admin';
+            eventSection.style.display = isAdmin ? 'none' : 'block';
+            checks.hidden = isAdmin;
+            note.hidden = !isAdmin;
+        }
+        document.getElementById('roleSelect').addEventListener('change', updateRoleSections);
+        updateRoleSections();
     </script>
 }

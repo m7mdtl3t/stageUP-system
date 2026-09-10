@@ -221,6 +221,20 @@ namespace VivuqeQRSystem.Migrations
                     b.Property<int?>("AssignedEventId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("CanAddFinance")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("CanManageFinance")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("CanViewFinance")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Password")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -229,6 +243,9 @@ namespace VivuqeQRSystem.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Username")
                         .IsRequired()
