@@ -1,4 +1,5 @@
 @model VivuqeQRSystem.Models.Guest
+@using System.Text.Json
 @{
     Layout = null;
     var eventName = Model.Senior?.Event?.TicketTitle ?? Model.Senior?.Event?.Name ?? "Event Name";
@@ -31,8 +32,6 @@
     }
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
     <style>
         body {
             background-color: #0f0c29;
@@ -42,7 +41,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            font-family: 'Outfit', sans-serif;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             margin: 0;
             padding: 20px;
         }
@@ -129,6 +128,47 @@
             font-size: 0.9rem;
             border: 1px solid rgba(255, 255, 255, 0.1);
         }
+        .ticket-actions {
+            display: grid;
+            gap: 10px;
+            margin-top: 22px;
+        }
+        .download-ticket-btn {
+            border: 0;
+            border-radius: 14px;
+            padding: 12px 16px;
+            background: linear-gradient(90deg, @primaryColor, @secondaryColor);
+            color: #fff;
+            font-weight: 700;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+        }
+        .download-ticket-btn:disabled {
+            opacity: 0.65;
+        }
+        .offline-status {
+            color: rgba(255,255,255,0.72);
+            font-size: 0.78rem;
+            min-height: 1.2rem;
+        }
+        .offline-status.ready {
+            color: #69f0ae;
+        }
+        .plain-icon {
+            display: inline-block;
+            margin-right: 4px;
+        }
+        .instagram-mark {
+            width: 68px;
+            height: 68px;
+            margin: 0 auto 16px;
+            border-radius: 20px;
+            display: grid;
+            place-items: center;
+            font-size: 2.6rem;
+            font-weight: 700;
+            background: linear-gradient(45deg, #f09433, #dc2743 50%, #bc1888);
+            color: #fff;
+        }
     </style>
     <script>
         // Run immediately to prevent flash
@@ -175,19 +215,19 @@
             
             <h1 class="guest-name">@Model.Name</h1>
             <div class="event-details">
-                <span><i class="fas fa-calendar-alt me-1"></i> @date</span>
+                <span><span class="plain-icon" aria-hidden="true">📅</span> @date</span>
                 @if (!string.IsNullOrEmpty(Model.Senior?.Event?.TicketTimeDisplay))
                 {
-                    <span><i class="fas fa-clock me-1"></i> @Model.Senior?.Event?.TicketTimeDisplay</span>
+                    <span><span class="plain-icon" aria-hidden="true">🕒</span> @Model.Senior?.Event?.TicketTimeDisplay</span>
                 }
                 <a href="@mapLink" target="_blank" style="color: rgba(255,255,255,0.7); text-decoration: none; border-bottom: 1px dotted rgba(255,255,255,0.5);">
-                    <i class="fas fa-map-marker-alt me-1"></i> @location
+                    <span class="plain-icon" aria-hidden="true">📍</span> @location
                 </a>
             </div>
             
             <div class="qr-frame">
                 <!-- QR Generates link to Admin Scan Action -->
-                <img src="@Url.Action("QrImage", "Tickets", new { token = Model.TicketToken })" width="220" height="220" alt="Ticket QR" class="img-fluid" />
+                <img id="ticketQrImage" src="@Url.Action("QrImage", "Tickets", new { token = Model.TicketToken })" width="220" height="220" alt="Ticket QR" class="img-fluid" />
             </div>
             
             <div class="mb-2">
@@ -195,12 +235,19 @@
             </div>
 
             <div class="senior-ref">
-            <i class="fas fa-user-graduate me-1"></i> Guest of <strong>@Model.Senior?.Name</strong>
+            <span class="plain-icon" aria-hidden="true">👤</span> Guest of <strong>@Model.Senior?.Name</strong>
             </div>
 
             <div class="mt-4 small text-white-50" style="font-size: 0.8rem;">
                 Please present this QR code at the entrance.<br/>
                 Take a screenshot to save your ticket. 📸
+            </div>
+
+            <div class="ticket-actions">
+                <button type="button" id="downloadTicketBtn" class="download-ticket-btn">
+                    <span aria-hidden="true">⬇️</span> Download Ticket Image
+                </button>
+                <div id="offlineStatus" class="offline-status" role="status">Saving ticket for offline use…</div>
             </div>
 
 <div class="logo-text">
@@ -212,11 +259,11 @@
         <!-- Social Lock Overlay -->
         <div id="lockOverlay" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); z-index: 10; display: flex; flex-direction: column; justify-content: center; align-items: center; border-radius: 24px;">
             <div class="text-center p-4">
-                <i class="fab fa-instagram fa-4x mb-3" style="background: -webkit-linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;"></i>
+                <div class="instagram-mark" aria-hidden="true">◎</div>
                 <h4 class="fw-bold mb-2">Unlock Your Ticket</h4>
                 <p class="small text-white-50 mb-4">Follow us on Instagram to reveal your QR Code</p>
                 <a href="https://www.instagram.com/stageup_" target="_blank" id="unlockBtn" class="btn btn-light btn-lg rounded-pill fw-bold px-5 shadow">
-                    <i class="fab fa-instagram me-2"></i>Follow to Unlock
+                    ◎ Follow to Unlock
                 </a>
             </div>
         </div>
@@ -246,7 +293,7 @@
 
             // UI Feedback
             var btn = this;
-            btn.innerHTML = '<i class="fas fa-check me-2"></i>Unlocking...';
+            btn.innerHTML = '✓ Unlocking...';
             
             setTimeout(function() {
                 document.getElementById('ticketContent').style.filter = 'none';
@@ -254,5 +301,23 @@
             }, 1000); 
         });
     </script>
+    <script>
+        window.stageupTicketData = @Html.Raw(JsonSerializer.Serialize(new
+        {
+            token = Model.TicketToken,
+            guestName = Model.Name,
+            eventName,
+            date,
+            time = Model.Senior?.Event?.TicketTimeDisplay ?? "",
+            location,
+            seniorName = Model.Senior?.Name ?? "",
+            visualMessage = !string.IsNullOrEmpty(visualMsg) ? visualMsg : "Official Entry Ticket",
+            primaryColor,
+            secondaryColor,
+            qrUrl = Url.Action("QrImage", "Tickets", new { token = Model.TicketToken }),
+            logoUrl = logoUrl ?? ""
+        }));
+    </script>
+    <script src="~/js/ticket.js"></script>
 </body>
 </html>
