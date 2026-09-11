@@ -15,6 +15,8 @@ namespace VivuqeQRSystem.Data
         public DbSet<User> Users { get; set; }
         public DbSet<Event> Events { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
+        public DbSet<FinanceTransaction> FinanceTransactions { get; set; }
+        public DbSet<FinanceContact> FinanceContacts { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -70,6 +72,50 @@ namespace VivuqeQRSystem.Data
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Username).IsRequired().HasMaxLength(100);
                 entity.HasIndex(e => e.Username).IsUnique();
+            });
+
+            modelBuilder.Entity<FinanceTransaction>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Amount).HasPrecision(18, 2);
+                entity.Property(e => e.Type).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.Category).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.PartyName).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.AccountName).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.PaymentMethod).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.CreatedByUsername).IsRequired().HasMaxLength(100);
+
+                entity.HasIndex(e => e.TransactionDate);
+                entity.HasIndex(e => e.Type);
+                entity.HasIndex(e => e.Category);
+                entity.HasIndex(e => e.EventId);
+                entity.HasIndex(e => e.RelatedUserId);
+                entity.HasIndex(e => e.RelatedContactId);
+                entity.HasIndex(e => e.IsCancelled);
+
+                entity.HasOne(e => e.Event)
+                    .WithMany()
+                    .HasForeignKey(e => e.EventId)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                entity.HasOne(e => e.RelatedUser)
+                    .WithMany()
+                    .HasForeignKey(e => e.RelatedUserId)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                entity.HasOne(e => e.RelatedContact)
+                    .WithMany(e => e.Transactions)
+                    .HasForeignKey(e => e.RelatedContactId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<FinanceContact>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(150);
+                entity.Property(e => e.JobTitle).IsRequired().HasMaxLength(100);
+                entity.HasIndex(e => e.Name);
+                entity.HasIndex(e => e.IsActive);
             });
         }
     }

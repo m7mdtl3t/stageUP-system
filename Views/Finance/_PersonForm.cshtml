@@ -1,0 +1,41 @@
+@model FinanceContactFormViewModel
+
+<div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+<div class="row g-3">
+    <div class="col-md-6">
+        <label asp-for="Name" class="form-label"></label>
+        <input asp-for="Name" class="form-control" placeholder="مثال: أحمد محمد" autocomplete="name" />
+        <span asp-validation-for="Name" class="text-danger"></span>
+    </div>
+    <div class="col-md-6">
+        <label asp-for="JobTitle" class="form-label"></label>
+        <input asp-for="JobTitle" class="form-control" list="jobTitles" placeholder="مثال: شيف" />
+        <datalist id="jobTitles">
+            <option value="شيف"></option><option value="متطوع"></option><option value="منظم"></option>
+            <option value="مورد"></option><option value="ديكور"></option><option value="مصور"></option>
+            <option value="مهندس صوت"></option><option value="سائق"></option><option value="فريلانسر"></option>
+        </datalist>
+        <span asp-validation-for="JobTitle" class="text-danger"></span>
+    </div>
+    <div class="col-md-6">
+        <label asp-for="GroupName" class="form-label"></label>
+        <input asp-for="GroupName" class="form-control" placeholder="مثال: عربة الأكل أو فريق الديكور" />
+        <span asp-validation-for="GroupName" class="text-danger"></span>
+    </div>
+    <div class="col-md-6">
+        <label asp-for="Phone" class="form-label"></label>
+        <input asp-for="Phone" class="form-control" inputmode="tel" autocomplete="tel" />
+        <span asp-validation-for="Phone" class="text-danger"></span>
+    </div>
+    <div class="col-12">
+        <label asp-for="Notes" class="form-label"></label>
+        <textarea asp-for="Notes" class="form-control" rows="3" placeholder="أي معلومات مفيدة عن الشخص"></textarea>
+        <span asp-validation-for="Notes" class="text-danger"></span>
+    </div>
+    <div class="col-12">
+        <div class="form-check form-switch">
+            <input asp-for="IsActive" class="form-check-input" />
+            <label asp-for="IsActive" class="form-check-label">نشط ويظهر في قوائم الحركات المالية</label>
+        </div>
+    </div>
+</div>

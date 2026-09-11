@@ -34,7 +34,7 @@
                                 <th><i class="fas fa-user"></i><span class="d-none d-sm-inline ms-1">Employee</span></th>
                                 <th><i class="fas fa-shield-alt"></i><span class="d-none d-sm-inline ms-1">Role</span></th>
                                 <th><i class="fas fa-toggle-on"></i><span class="d-none d-md-inline ms-1">Status</span></th>
-                                <th class="d-none d-lg-table-cell"><i class="fas fa-coins text-warning"></i><span class="ms-1">Finance</span></th>
+                                <th class="d-none d-lg-table-cell"><i class="fas fa-coins text-warning"></i><span class="ms-1">المالية</span></th>
                                 <th class="text-center"><i class="fas fa-check text-success"></i><span class="d-none d-md-inline ms-1">Mark</span></th>
                                 <th class="text-center"><i class="fas fa-undo text-warning"></i><span class="d-none d-md-inline ms-1">Unmark</span></th>
                                 <th class="text-center d-none d-lg-table-cell"><i class="fas fa-sign-in-alt text-info"></i><span class="ms-1">Logins</span></th>
@@ -69,17 +69,17 @@
                                     <td class="d-none d-lg-table-cell">
                                         @if (item.Role == "Admin")
                                         {
-                                            <span class="badge bg-danger">Full access</span>
+                                            <span class="badge bg-danger">صلاحية كاملة</span>
                                         }
                                         else if (!item.CanAddFinance && !item.CanViewFinance && !item.CanManageFinance)
                                         {
-                                            <span class="text-white-50 small">No access</span>
+                                            <span class="text-white-50 small">بدون صلاحية</span>
                                         }
                                         else
                                         {
-                                            @if (item.CanAddFinance) { <span class="badge bg-success me-1">Record</span> }
-                                            @if (item.CanViewFinance) { <span class="badge bg-info me-1">View</span> }
-                                            @if (item.CanManageFinance) { <span class="badge bg-warning text-dark">Manage</span> }
+                                            @if (item.CanAddFinance) { <span class="badge bg-success me-1">تسجيل</span> }
+                                            @if (item.CanViewFinance) { <span class="badge bg-info me-1">مشاهدة</span> }
+                                            @if (item.CanManageFinance) { <span class="badge bg-warning text-dark">إدارة</span> }
                                         }
                                     </td>
                                     <td class="text-center">

@@ -1,0 +1,69 @@
+@model List<FinancePersonSummaryViewModel>
+@using VivuqeQRSystem.Authorization
+@{
+    ViewData["Title"] = "حسابات الأشخاص";
+    var canAdd = AppPermissions.Has(User, AppPermissions.FinanceAdd);
+    var canManage = AppPermissions.Has(User, AppPermissions.FinanceManage);
+}
+<link rel="stylesheet" href="~/css/finance.css" />
+
+<div class="finance-page finance-rtl" dir="rtl">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h1 class="finance-title mb-1"><i class="fas fa-address-book me-2"></i>حسابات الأشخاص</h1>
+            <p class="text-light-emphasis mb-0">كل ما استلمه وصرفه ورجّعه كل شخص، وأي مبالغ دُفعت له.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-action="Index" class="btn btn-outline-light"><i class="fas fa-wallet me-1"></i>المالية</a>
+            @if (canAdd)
+            {
+                <a asp-action="CreatePerson" class="btn btn-primary"><i class="fas fa-user-plus me-1"></i>إضافة شخص</a>
+            }
+        </div>
+    </div>
+
+    @if (TempData["Success"] is string success)
+    {
+        <div class="alert alert-success"><i class="fas fa-check-circle me-2"></i>@success</div>
+    }
+
+    <div class="finance-panel">
+        <div class="table-responsive">
+            <table class="table finance-table people-table mb-0">
+                <thead>
+                    <tr><th>الشخص</th><th>الفريق</th><th>استلم عهدة</th><th>صرف منها</th><th>رجّع</th><th>المتبقي معه</th><th>مدفوعات مباشرة له</th><th>دفع للشركة</th><th></th></tr>
+                </thead>
+                <tbody>
+                @if (Model.Count == 0)
+                {
+                    <tr><td colspan="9" class="text-center py-5 text-light-emphasis">لم تتم إضافة أي أشخاص حتى الآن.</td></tr>
+                }
+                @foreach (var item in Model)
+                {
+                    <tr class="@(!item.Contact.IsActive ? "cancelled-row" : "")">
+                        <td>
+                            <a asp-action="Person" asp-route-id="@item.Contact.Id" class="person-name">@item.Contact.Name</a>
+                            <small class="d-block">@item.Contact.JobTitle</small>
+                            @if (!item.Contact.IsActive) { <span class="badge bg-secondary">غير نشط</span> }
+                        </td>
+                        <td>@(item.Contact.GroupName ?? "—")</td>
+                        <td>@item.AdvanceReceived.ToString("#,##0.##") ج.م</td>
+                        <td class="money-advance">@item.SpentFromAdvance.ToString("#,##0.##") ج.م</td>
+                        <td>@item.AdvanceReturned.ToString("#,##0.##") ج.م</td>
+                        <td class="fw-bold @(item.OutstandingAdvance > 0 ? "money-out" : "money-in")">@item.OutstandingAdvance.ToString("#,##0.##") ج.م</td>
+                        <td>@item.DirectPayments.ToString("#,##0.##") ج.م</td>
+                        <td>@item.PaidToCompany.ToString("#,##0.##") ج.م</td>
+                        <td class="text-nowrap">
+                            <a asp-action="Person" asp-route-id="@item.Contact.Id" class="btn btn-sm btn-outline-info" title="كشف الحساب"><i class="fas fa-file-invoice-dollar"></i></a>
+                            @if (canManage)
+                            {
+                                <a asp-action="EditPerson" asp-route-id="@item.Contact.Id" class="btn btn-sm btn-outline-warning" title="تعديل"><i class="fas fa-pen"></i></a>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

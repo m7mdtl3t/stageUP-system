@@ -1,0 +1,128 @@
+@model FinanceTransactionFormViewModel
+
+<div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+<div class="row g-3">
+    <div class="col-md-4">
+        <label asp-for="Type" class="form-label"></label>
+        <select asp-for="Type" class="form-select finance-type-select">
+            <option value="Income">إيراد — فلوس استلمتها الشركة</option>
+            <option value="Expense">مصروف مباشر — أجر أو مورد أو مشتريات</option>
+            <option value="AdvanceGiven">تسليم عهدة — فلوس اتسلّمت لشخص</option>
+            <option value="AdvanceSpent">صرف من العهدة — مصروف موثّق على الشركة</option>
+            <option value="AdvanceReturned">رد العهدة — فلوس رجعت للشركة</option>
+        </select>
+        <span asp-validation-for="Type" class="text-danger"></span>
+        <div id="transactionTypeHelp" class="form-text"></div>
+    </div>
+    <div class="col-md-4">
+        <label asp-for="Amount" class="form-label"></label>
+        <div class="input-group">
+            <input asp-for="Amount" class="form-control" inputmode="decimal" min="0.01" step="0.01" />
+            <span class="input-group-text">ج.م</span>
+        </div>
+        <span asp-validation-for="Amount" class="text-danger"></span>
+    </div>
+    <div class="col-md-4">
+        <label asp-for="TransactionDate" class="form-label"></label>
+        <input asp-for="TransactionDate" type="date" class="form-control" />
+        <span asp-validation-for="TransactionDate" class="text-danger"></span>
+    </div>
+
+    <div class="col-md-6">
+        <label asp-for="PartyName" class="form-label"></label>
+        <input asp-for="PartyName" class="form-control" placeholder="عميل، مورد، موظف، ديكور..." />
+        <span asp-validation-for="PartyName" class="text-danger"></span>
+    </div>
+    <div class="col-md-6">
+        <label asp-for="Category" class="form-label"></label>
+        <input asp-for="Category" class="form-control" list="financeCategories" placeholder="تذاكر، ديكور، أجور فريق العمل..." />
+        <datalist id="financeCategories">
+            <option value="دخل حفلة"></option><option value="رعاية"></option><option value="إيراد آخر"></option>
+            <option value="مكان الحفلة"></option><option value="ديكور"></option><option value="صوت وإضاءة"></option>
+            <option value="موظفين ومتطوعين"></option><option value="تسويق"></option><option value="مواصلات"></option>
+            <option value="أكل ومشروبات"></option><option value="طباعة"></option><option value="مستلزمات"></option>
+            <option value="عهدة موظف"></option><option value="مصروف آخر"></option>
+        </datalist>
+        <span asp-validation-for="Category" class="text-danger"></span>
+    </div>
+
+    <div class="col-md-6">
+        <label asp-for="EventId" class="form-label"></label>
+        <select asp-for="EventId" asp-items="Model.Events" class="form-select">
+            <option value="">حركة عامة للشركة بدون حفلة</option>
+        </select>
+    </div>
+    <div class="col-md-6">
+        <label asp-for="RelatedContactId" class="form-label"></label>
+        <div class="input-group">
+            <select asp-for="RelatedContactId" asp-items="Model.Contacts" class="form-select">
+                <option value="">بدون شخص مرتبط</option>
+            </select>
+            <button type="button" class="btn btn-outline-info" data-bs-toggle="modal" data-bs-target="#quickPersonModal" title="إضافة شخص جديد">
+                <i class="fas fa-user-plus"></i><span class="d-none d-sm-inline ms-1">جديد</span>
+            </button>
+        </div>
+        <span asp-validation-for="RelatedContactId" class="text-danger"></span>
+        <div class="form-text">اختيار الشخص مطلوب في حركات العُهد.</div>
+    </div>
+
+    <div class="col-md-4">
+        <label asp-for="AccountName" class="form-label"></label>
+        <input asp-for="AccountName" class="form-control" list="moneyAccounts" placeholder="الخزنة، حساب بنكي..." />
+        <datalist id="moneyAccounts">
+            <option value="كاش"></option><option value="حساب بنكي"></option><option value="إنستاباي"></option><option value="محفظة إلكترونية"></option>
+        </datalist>
+        <span asp-validation-for="AccountName" class="text-danger"></span>
+    </div>
+    <div class="col-md-4">
+        <label asp-for="PaymentMethod" class="form-label"></label>
+        <select asp-for="PaymentMethod" class="form-select">
+            <option value="Cash">كاش</option><option value="Bank Transfer">تحويل بنكي</option><option value="InstaPay">إنستاباي</option><option value="Mobile Wallet">محفظة إلكترونية</option><option value="Card">بطاقة</option><option value="Other">أخرى</option>
+        </select>
+        <span asp-validation-for="PaymentMethod" class="text-danger"></span>
+    </div>
+    <div class="col-md-4">
+        <label asp-for="ReferenceNumber" class="form-label"></label>
+        <input asp-for="ReferenceNumber" class="form-control" placeholder="رقم الفاتورة أو التحويل" />
+        <span asp-validation-for="ReferenceNumber" class="text-danger"></span>
+    </div>
+
+    <div class="col-md-6">
+        <label asp-for="ReceiptFile" class="form-label"></label>
+        <input asp-for="ReceiptFile" type="file" class="form-control" accept=".jpg,.jpeg,.png,.webp,.pdf" />
+        <div class="form-text">اختياري: صورة أو PDF بحد أقصى 5 ميجابايت.</div>
+        <span asp-validation-for="ReceiptFile" class="text-danger"></span>
+        @if (!string.IsNullOrWhiteSpace(Model.ExistingReceiptName))
+        {
+            <div class="mt-2 d-flex align-items-center gap-3">
+                <span><i class="fas fa-paperclip me-1"></i>@Model.ExistingReceiptName</span>
+                <div class="form-check">
+                    <input asp-for="RemoveReceipt" class="form-check-input" />
+                    <label asp-for="RemoveReceipt" class="form-check-label">حذف الإيصال</label>
+                </div>
+            </div>
+        }
+    </div>
+    <div class="col-md-6">
+        <label asp-for="Notes" class="form-label"></label>
+        <textarea asp-for="Notes" class="form-control" rows="3" placeholder="اكتب الفلوس دي كانت مقابل إيه"></textarea>
+        <span asp-validation-for="Notes" class="text-danger"></span>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const type = document.getElementById('Type');
+        const help = document.getElementById('transactionTypeHelp');
+        const messages = {
+            Income: 'تتحسب إيراد للشركة وفلوس دخلت الخزنة.',
+            Expense: 'تتحسب مصروف على الشركة وفلوس خرجت من الخزنة الآن.',
+            AdvanceGiven: 'تقلل رصيد الخزنة وتزيد العهدة على الشخص، ولا تُحسب مصروفًا حتى يصرفها.',
+            AdvanceSpent: 'تتحسب مصروفًا وتقلل العهدة على الشخص، من غير خصم الفلوس من الخزنة مرة ثانية.',
+            AdvanceReturned: 'تزيد رصيد الخزنة وتقلل العهدة على الشخص، ولا تُحسب إيرادًا للشركة.'
+        };
+        const refresh = () => help.textContent = messages[type.value] || '';
+        type.addEventListener('change', refresh);
+        refresh();
+    });
+</script>

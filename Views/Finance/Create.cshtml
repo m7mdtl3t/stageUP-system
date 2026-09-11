@@ -1,0 +1,37 @@
+@model FinanceTransactionFormViewModel
+@using VivuqeQRSystem.Authorization
+@{
+    ViewData["Title"] = "تسجيل حركة مالية";
+    var canViewFinance = AppPermissions.Has(User, AppPermissions.FinanceView);
+}
+<link rel="stylesheet" href="~/css/finance.css" />
+
+<div class="finance-form-page finance-rtl" dir="rtl">
+    <div class="finance-panel p-4 p-lg-5">
+        @if (TempData["Success"] is string success)
+        {
+            <div class="alert alert-success"><i class="fas fa-check-circle me-2"></i>@success</div>
+        }
+        <div class="mb-4">
+            <h1 class="finance-title mb-1"><i class="fas fa-circle-plus me-2"></i>تسجيل حركة مالية</h1>
+            <p class="text-light-emphasis mb-0">سجّل الفلوس دخلت منين أو خرجت وراحت لمين.</p>
+        </div>
+        <form asp-action="Create" method="post" enctype="multipart/form-data">
+            <partial name="_TransactionForm" model="Model" />
+            <div class="d-flex flex-wrap gap-2 justify-content-end mt-4 pt-3 border-top border-secondary">
+                @if (canViewFinance)
+                {
+                    <a asp-action="Index" asp-route-eventId="@Model.EventId" class="btn btn-outline-light">إلغاء</a>
+                }
+                else
+                {
+                    <a href="/" class="btn btn-outline-light">الرئيسية</a>
+                }
+                <button type="submit" class="btn btn-primary px-4"><i class="fas fa-floppy-disk me-2"></i>حفظ الحركة</button>
+            </div>
+        </form>
+        <partial name="_QuickPersonModal" />
+    </div>
+</div>
+
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

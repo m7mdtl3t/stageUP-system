@@ -57,20 +57,20 @@
                     </div>
 
                     <div id="permissionsSection" class="rounded-3 p-3 mb-4" style="background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16);">
-                        <h5 class="mb-2"><i class="fas fa-coins me-2 text-warning"></i>Finance Permissions</h5>
-                        <p id="adminPermissionsNote" class="small text-success mb-3" hidden>Admin accounts automatically have full finance access.</p>
+                        <h5 class="mb-2"><i class="fas fa-coins me-2 text-warning"></i>صلاحيات المالية</h5>
+                        <p id="adminPermissionsNote" class="small text-success mb-3" hidden>حساب الأدمن لديه كل صلاحيات المالية تلقائيًا.</p>
                         <div id="financePermissionChecks">
                             <div class="form-check mb-2">
                                 <input asp-for="CanAddFinance" class="form-check-input" />
-                                <label asp-for="CanAddFinance" class="form-check-label">Record income and expenses</label>
+                                <label asp-for="CanAddFinance" class="form-check-label">تسجيل الإيرادات والمصروفات والعُهد</label>
                             </div>
                             <div class="form-check mb-2">
                                 <input asp-for="CanViewFinance" class="form-check-input" />
-                                <label asp-for="CanViewFinance" class="form-check-label">View balances, event profits and reports</label>
+                                <label asp-for="CanViewFinance" class="form-check-label">مشاهدة الأرصدة وأرباح الحفلات والتقارير</label>
                             </div>
                             <div class="form-check">
                                 <input asp-for="CanManageFinance" class="form-check-input" />
-                                <label asp-for="CanManageFinance" class="form-check-label">Manage, approve and cancel financial transactions</label>
+                                <label asp-for="CanManageFinance" class="form-check-label">تعديل وإلغاء الحركات المالية وإدارة الأشخاص</label>
                             </div>
                         </div>
                     </div>

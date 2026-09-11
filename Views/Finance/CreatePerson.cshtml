@@ -1,0 +1,23 @@
+@model FinanceContactFormViewModel
+@using VivuqeQRSystem.Authorization
+@{
+    ViewData["Title"] = "إضافة شخص";
+    var canView = AppPermissions.Has(User, AppPermissions.FinanceView);
+}
+<link rel="stylesheet" href="~/css/finance.css" />
+
+<div class="finance-form-page finance-rtl" dir="rtl">
+    <div class="finance-panel p-4 p-lg-5">
+        <h1 class="finance-title mb-1"><i class="fas fa-user-plus me-2"></i>إضافة شخص</h1>
+        <p class="text-light-emphasis mb-4">ده سجل مالي للشخص فقط، ومش بيعمل له حساب دخول على الموقع.</p>
+        <form asp-action="CreatePerson" method="post">
+            <partial name="_PersonForm" model="Model" />
+            <div class="d-flex gap-2 justify-content-end mt-4 pt-3 border-top border-secondary">
+                <a href="@(canView ? Url.Action("People", "Finance") : "/")" class="btn btn-outline-light">إلغاء</a>
+                <button type="submit" class="btn btn-primary"><i class="fas fa-floppy-disk me-2"></i>حفظ الشخص</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

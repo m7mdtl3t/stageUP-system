@@ -1,0 +1,22 @@
+@model FinanceContactFormViewModel
+@{
+    ViewData["Title"] = "تعديل بيانات شخص";
+}
+<link rel="stylesheet" href="~/css/finance.css" />
+
+<div class="finance-form-page finance-rtl" dir="rtl">
+    <div class="finance-panel p-4 p-lg-5">
+        <h1 class="finance-title mb-1"><i class="fas fa-user-pen me-2"></i>تعديل بيانات الشخص</h1>
+        <p class="text-light-emphasis mb-4">الحركات القديمة هتفضل مرتبطة بسجل الشخص.</p>
+        <form asp-action="EditPerson" asp-route-id="@Model.Id" method="post">
+            <input asp-for="Id" type="hidden" />
+            <partial name="_PersonForm" model="Model" />
+            <div class="d-flex gap-2 justify-content-end mt-4 pt-3 border-top border-secondary">
+                <a asp-action="Person" asp-route-id="@Model.Id" class="btn btn-outline-light">إلغاء</a>
+                <button type="submit" class="btn btn-warning"><i class="fas fa-floppy-disk me-2"></i>حفظ التعديلات</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

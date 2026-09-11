@@ -382,6 +382,7 @@ appsettings.Local.json
 
 # Runtime-generated files
 wwwroot/qrcodes/
+App_Data/
 
 # All files currently stored here are runtime event-logo uploads.
 wwwroot/images/events/

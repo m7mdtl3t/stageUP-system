@@ -59,6 +59,18 @@
                         <i class="fas fa-qrcode"></i><span class="d-none d-md-inline ms-1">Scanner</span>
                     </a>
                 }
+                @if (VivuqeQRSystem.Authorization.AppPermissions.Has(User, VivuqeQRSystem.Authorization.AppPermissions.FinanceView))
+                {
+                    <a class="nav-link text-light px-1 px-sm-2" href="/Finance" title="المالية">
+                        <i class="fas fa-wallet"></i><span class="d-none d-md-inline ms-1">المالية</span>
+                    </a>
+                }
+                else if (VivuqeQRSystem.Authorization.AppPermissions.Has(User, VivuqeQRSystem.Authorization.AppPermissions.FinanceAdd))
+                {
+                    <a class="nav-link text-light px-1 px-sm-2" href="/Finance/Create" title="تسجيل حركة مالية">
+                        <i class="fas fa-wallet"></i><span class="d-none d-md-inline ms-1">تسجيل حركة</span>
+                    </a>
+                }
                 <a class="nav-link text-light px-1 px-sm-2" href="/Statistics/Dashboard" title="Analytics">
                     <i class="fas fa-chart-line"></i><span class="d-none d-md-inline ms-1">Analytics</span>
                 </a>

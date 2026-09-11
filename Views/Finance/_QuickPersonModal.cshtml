@@ -1,0 +1,76 @@
+<div class="modal fade" id="quickPersonModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content finance-modal">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title"><i class="fas fa-user-plus me-2"></i>إضافة شخص</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="quickPersonError" class="alert alert-danger d-none"></div>
+                <div class="mb-3">
+                    <label for="quickPersonName" class="form-label">الاسم</label>
+                    <input id="quickPersonName" class="form-control" maxlength="150" placeholder="مثال: أحمد محمد" />
+                </div>
+                <div class="mb-3">
+                    <label for="quickPersonJob" class="form-label">الوظيفة أو الصفة</label>
+                    <input id="quickPersonJob" class="form-control" maxlength="100" placeholder="مثال: شيف" />
+                </div>
+                <div>
+                    <label for="quickPersonGroup" class="form-label">الفريق أو النشاط</label>
+                    <input id="quickPersonGroup" class="form-control" maxlength="150" placeholder="مثال: عربة الأكل" />
+                </div>
+            </div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">إلغاء</button>
+                <button type="button" id="saveQuickPerson" class="btn btn-info"><i class="fas fa-check me-1"></i>إضافة الشخص</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const saveButton = document.getElementById('saveQuickPerson');
+        const errorBox = document.getElementById('quickPersonError');
+        saveButton.addEventListener('click', async () => {
+            const name = document.getElementById('quickPersonName').value.trim();
+            const jobTitle = document.getElementById('quickPersonJob').value.trim();
+            const groupName = document.getElementById('quickPersonGroup').value.trim();
+            if (!name || !jobTitle) {
+                errorBox.textContent = 'اكتب اسم الشخص ووظيفته.';
+                errorBox.classList.remove('d-none');
+                return;
+            }
+
+            const token = document.querySelector('form[method="post"] input[name="__RequestVerificationToken"]')?.value;
+            const data = new URLSearchParams({ name, jobTitle, groupName, __RequestVerificationToken: token || '' });
+            saveButton.disabled = true;
+            try {
+                const response = await fetch('/Finance/QuickCreatePerson', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: data.toString()
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'تعذّرت إضافة الشخص.');
+
+                const select = document.getElementById('RelatedContactId');
+                let option = Array.from(select.options).find(x => x.value === String(result.id));
+                if (!option) {
+                    option = new Option(result.text, result.id, true, true);
+                    select.add(option);
+                }
+                option.selected = true;
+                const party = document.getElementById('PartyName');
+                if (!party.value.trim()) party.value = name;
+                bootstrap.Modal.getInstance(document.getElementById('quickPersonModal')).hide();
+                errorBox.classList.add('d-none');
+            } catch (error) {
+                errorBox.textContent = error.message;
+                errorBox.classList.remove('d-none');
+            } finally {
+                saveButton.disabled = false;
+            }
+        });
+    });
+</script>
