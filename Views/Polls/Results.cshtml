@@ -1,0 +1,186 @@
+@model PollResultsViewModel
+@{
+    ViewData["Title"] = "Poll Results";
+    var poll = Model.Poll;
+    var voted = poll.Voters.Count(v => v.HasVoted);
+    var turnout = poll.Voters.Count == 0 ? 0 : Math.Round(voted * 100m / poll.Voters.Count, 1);
+    var recordedSessions = poll.Voters.Where(v => v.IdentifiedAtUtc.HasValue).ToList();
+    var networkCounts = recordedSessions
+        .Where(v => !string.IsNullOrWhiteSpace(v.VoteIpHash))
+        .GroupBy(v => v.VoteIpHash!)
+        .ToDictionary(group => group.Key, group => group.Count());
+    var sharedNetworks = networkCounts.Count(item => item.Value > 1);
+}
+<link rel="stylesheet" href="~/css/polls.css" />
+
+<div class="poll-admin-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+        <div>
+            <a asp-action="Setup" asp-route-id="@poll.Id" class="text-white-50 text-decoration-none"><i class="fas fa-arrow-left me-1"></i>Poll Setup</a>
+            <h1 class="poll-admin-title mt-2 mb-1">@poll.Title</h1>
+            <p class="text-white-50 mb-0">Named results and security activity</p>
+        </div>
+        <span class="badge fs-6 @(poll.IsPublished ? "bg-success" : "bg-secondary")">@(poll.IsPublished ? "Open" : "Closed")</span>
+    </div>
+
+    @if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-4"><div class="result-stat"><span>Eligible voters</span><strong>@poll.Voters.Count</strong></div></div>
+        <div class="col-md-4"><div class="result-stat success"><span>Votes submitted</span><strong>@voted</strong></div></div>
+        <div class="col-md-4"><div class="result-stat info"><span>Turnout</span><strong>@turnout%</strong></div></div>
+    </div>
+
+    <div class="row g-4 mb-4">
+    @foreach (var question in poll.Questions)
+    {
+        var answered = question.Options.Sum(o => o.Answers.Count);
+        <div class="col-lg-6">
+            <div class="poll-panel p-4 h-100">
+                <h4 class="mb-4">@question.Text</h4>
+                @foreach (var option in question.Options)
+                {
+                    var count = option.Answers.Count;
+                    var percent = answered == 0 ? 0 : Math.Round(count * 100m / answered, 1);
+                    <div class="result-option mb-3">
+                        <div class="d-flex justify-content-between gap-2 mb-1"><span>@option.Text</span><strong>@count <small>(@percent%)</small></strong></div>
+                        <div class="progress"><div class="progress-bar" style="width:@percent.ToString(System.Globalization.CultureInfo.InvariantCulture)%"></div></div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    </div>
+
+    <div class="poll-panel mb-4">
+        <div class="poll-panel-heading"><span><i class="fas fa-list-check me-2"></i>Voter Details</span></div>
+        <div class="table-responsive">
+            <table class="table poll-table mb-0">
+                <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Submitted</th>@foreach (var q in poll.Questions) { <th>@q.Text</th> }<th></th></tr></thead>
+                <tbody>
+                @foreach (var voter in poll.Voters)
+                {
+                    <tr>
+                        <td class="fw-bold">@voter.Name</td>
+                        <td class="text-nowrap">@voter.PhoneNumber</td>
+                        <td>@if (voter.HasVoted) { <span class="badge bg-success">Voted</span> } else if (voter.IdentifiedAtUtc.HasValue) { <span class="badge bg-warning text-dark">Started</span> } else { <span class="badge bg-secondary">Not voted</span> }</td>
+                        <td class="text-nowrap">@(voter.VotedAtUtc.HasValue ? EgyptTime.FromUtc(voter.VotedAtUtc.Value).ToString("dd/MM/yyyy HH:mm") : "—")</td>
+                        @foreach (var question in poll.Questions)
+                        {
+                            <td>@(voter.Answers.FirstOrDefault(a => a.PollQuestionId == question.Id)?.Option.Text ?? "—")</td>
+                        }
+                        <td>
+                            @if (voter.HasVoted || voter.IdentifiedAtUtc.HasValue)
+                            {
+                                <form asp-action="ResetVoter" asp-route-id="@poll.Id" asp-route-voterId="@voter.Id" method="post" onsubmit="return confirm('Clear this person’s answers and allow them to vote again?')">
+                                    <button class="btn btn-sm btn-outline-warning text-nowrap" type="submit"><i class="fas fa-rotate-left me-1"></i>Reset</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="poll-panel mb-4">
+        <div class="poll-panel-heading flex-wrap gap-2">
+            <span><i class="fas fa-network-wired me-2"></i>Network &amp; Device Review</span>
+            <div class="d-flex gap-2">
+                <span class="badge bg-info">@recordedSessions.Count recorded session(s)</span>
+                @if (sharedNetworks > 0)
+                {
+                    <span class="badge bg-warning text-dark">@sharedNetworks shared network(s)</span>
+                }
+            </div>
+        </div>
+        <div class="network-review-note">
+            <i class="fas fa-circle-info me-2"></i>
+            Matching Network IDs mean the voters used the same public IP address. This is useful for review, but it can also be normal when people share Wi-Fi or mobile carrier networks.
+        </div>
+        <div class="table-responsive">
+            <table class="table poll-table security-table mb-0">
+                <thead>
+                    <tr><th>Voter</th><th>Phone</th><th>Status</th><th>Time</th><th>Network ID</th><th>Browser Storage ID</th><th>Device Fingerprint</th><th>Network Activity</th></tr>
+                </thead>
+                <tbody>
+                @if (recordedSessions.Count == 0)
+                {
+                    <tr><td colspan="8" class="text-center text-white-50 py-4">No voting sessions recorded yet.</td></tr>
+                }
+                @foreach (var voter in recordedSessions
+                    .OrderByDescending(v => v.VotedAtUtc ?? v.IdentifiedAtUtc))
+                {
+                    var networkUseCount = !string.IsNullOrWhiteSpace(voter.VoteIpHash) && networkCounts.TryGetValue(voter.VoteIpHash, out var count) ? count : 0;
+                    <tr class="@(networkUseCount > 1 ? "shared-network-row" : string.Empty)">
+                        <td class="fw-bold">@voter.Name</td>
+                        <td class="text-nowrap">@voter.PhoneNumber</td>
+                        <td>
+                            @if (voter.HasVoted) { <span class="badge bg-success">Voted</span> }
+                            else { <span class="badge bg-warning text-dark">Started</span> }
+                        </td>
+                        <td class="text-nowrap">@EgyptTime.FromUtc((voter.VotedAtUtc ?? voter.IdentifiedAtUtc)!.Value).ToString("dd/MM/yyyy HH:mm:ss")</td>
+                        <td><code class="security-id">@ShortId("NET", voter.VoteIpHash)</code></td>
+                        <td><code class="security-id">@ShortId("DEV", voter.VoteDeviceHash)</code></td>
+                        <td><code class="security-id">@ShortId("BRW", voter.VoteFingerprintHash)</code></td>
+                        <td>
+                            @if (networkUseCount > 1)
+                            {
+                                <span class="badge bg-warning text-dark"><i class="fas fa-users me-1"></i>@networkUseCount sessions from this network</span>
+                            }
+                            else
+                            {
+                                <span class="text-white-50">Single recorded session</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="poll-panel">
+        <div class="poll-panel-heading"><span><i class="fas fa-shield-halved me-2"></i>Blocked Suspicious Attempts</span><span class="badge bg-danger">@Model.SuspiciousAttempts.Count</span></div>
+        <div class="table-responsive">
+            <table class="table poll-table mb-0">
+                <thead><tr><th>Time</th><th>Voter / phone</th><th>Network ID</th><th>Browser Storage ID</th><th>Device Fingerprint</th><th>Reason</th></tr></thead>
+                <tbody>
+                @if (Model.SuspiciousAttempts.Count == 0) { <tr><td colspan="6" class="text-center text-white-50 py-4">No suspicious attempts recorded.</td></tr> }
+                @foreach (var attempt in Model.SuspiciousAttempts)
+                {
+                    var attemptedVoter = attempt.PollVoterId.HasValue ? poll.Voters.FirstOrDefault(v => v.Id == attempt.PollVoterId.Value) : null;
+                    <tr>
+                        <td class="text-nowrap">@EgyptTime.FromUtc(attempt.OccurredAtUtc).ToString("dd/MM/yyyy HH:mm:ss")</td>
+                        <td>@if (attemptedVoter != null) { <strong>@attemptedVoter.Name</strong><small class="d-block text-white-50">@attemptedVoter.PhoneNumber</small> } else { <span>***@attempt.EnteredPhoneLast4</span> }</td>
+                        <td><code class="security-id">@ShortId("NET", attempt.IpHash)</code></td>
+                        <td><code class="security-id">@ShortId("DEV", attempt.DeviceHash)</code></td>
+                        <td><code class="security-id">@ShortId("BRW", attempt.FingerprintHash)</code></td>
+                        <td>@FormatOutcome(attempt.Outcome)</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@functions {
+    private static string FormatOutcome(string outcome) => outcome switch
+    {
+        "DeviceAlreadyUsed" => "The same browser storage was used for another voter",
+        "FingerprintAlreadyUsed" => "The same device fingerprint was used for another voter",
+        "PhoneAlreadyClaimed" => "This phone number was opened from a different device",
+        "AlreadyVoted" => "A submitted phone number was used again",
+        "RateLimited" => "Too many phone-number attempts",
+        _ => outcome
+    };
+
+    private static string ShortId(string prefix, string? hash)
+    {
+        if (string.IsNullOrWhiteSpace(hash)) return "—";
+        var length = Math.Min(8, hash.Length);
+        return $"{prefix}-{hash[..length].ToUpperInvariant()}";
+    }
+}

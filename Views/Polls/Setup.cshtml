@@ -1,0 +1,147 @@
+@model PollSetupViewModel
+@{
+    ViewData["Title"] = "Poll Setup";
+    var poll = Model.Poll;
+    var votedCount = poll.Voters.Count(v => v.HasVoted);
+    var structureLocked = votedCount > 0;
+    var publicUrl = $"{Context.Request.Scheme}://{Context.Request.Host}/Vote/{poll.PublicToken}";
+}
+<link rel="stylesheet" href="~/css/polls.css" />
+
+<div class="poll-admin-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+        <div>
+            <a asp-action="Index" class="text-white-50 text-decoration-none"><i class="fas fa-arrow-left me-1"></i>All Polls</a>
+            <h1 class="poll-admin-title mt-2 mb-1">@poll.Title</h1>
+            <span class="badge @(poll.IsPublished ? "bg-success" : poll.PublishedAtUtc.HasValue ? "bg-secondary" : "bg-warning text-dark")">
+                @(poll.IsPublished ? "Open" : poll.PublishedAtUtc.HasValue ? "Closed" : "Draft")
+            </span>
+            @if (poll.Event != null) { <span class="badge bg-info text-dark ms-1">@poll.Event.Name</span> }
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="Results" asp-route-id="@poll.Id" class="btn btn-info"><i class="fas fa-chart-column me-1"></i>Results</a>
+            <form asp-action="TogglePublish" asp-route-id="@poll.Id" method="post">
+                <button class="btn @(poll.IsPublished ? "btn-danger" : "btn-success")" type="submit">
+                    <i class="fas @(poll.IsPublished ? "fa-lock" : "fa-paper-plane") me-1"></i>@(poll.IsPublished ? "Close Poll" : "Publish Poll")
+                </button>
+            </form>
+        </div>
+    </div>
+
+    @if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
+    @if (TempData["Error"] is string error) { <div class="alert alert-danger">@error</div> }
+
+    <div class="poll-panel p-3 p-lg-4 mb-4">
+        <label class="form-label fw-bold"><i class="fas fa-link me-2 text-info"></i>Public voting link</label>
+        <div class="input-group">
+            <input id="publicPollUrl" class="form-control" value="@publicUrl" readonly />
+            <button id="copyPollUrl" class="btn btn-primary no-loader" type="button"><i class="fas fa-copy me-1"></i>Copy</button>
+            <a href="@publicUrl" target="_blank" class="btn btn-outline-light"><i class="fas fa-arrow-up-right-from-square"></i></a>
+        </div>
+        <small class="text-white-50">Send this one link to everyone. Only phone numbers on the eligible voter list can enter.</small>
+    </div>
+
+    @if (structureLocked)
+    {
+        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>Questions and voter lists are locked because @votedCount vote(s) have been recorded.</div>
+    }
+
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="poll-panel h-100">
+                <div class="poll-panel-heading"><span><i class="fas fa-circle-question me-2"></i>Questions</span><span class="badge bg-primary">@poll.Questions.Count</span></div>
+                <div class="p-3 p-lg-4">
+                    @if (poll.Questions.Count == 0) { <p class="text-white-50">No questions added yet.</p> }
+                    @foreach (var question in poll.Questions)
+                    {
+                        <div class="setup-item">
+                            <div class="d-flex justify-content-between gap-2">
+                                <strong>@(question.SortOrder + 1). @question.Text</strong>
+                                @if (!structureLocked)
+                                {
+                                    <form asp-action="DeleteQuestion" asp-route-id="@poll.Id" asp-route-questionId="@question.Id" method="post" onsubmit="return confirm('Delete this question?')">
+                                        <button class="btn btn-sm btn-outline-danger" type="submit"><i class="fas fa-trash"></i></button>
+                                    </form>
+                                }
+                            </div>
+                            <ol class="mb-0 mt-2 text-white-50">@foreach (var option in question.Options) { <li>@option.Text</li> }</ol>
+                        </div>
+                    }
+                    @if (!structureLocked)
+                    {
+                        <form asp-action="AddQuestion" asp-route-id="@poll.Id" method="post" class="add-box mt-3">
+                            <h5>Add a question</h5>
+                            <input name="questionText" class="form-control mb-2" maxlength="500" required placeholder="Write the question" />
+                            <textarea name="optionsText" class="form-control" rows="4" required placeholder="Option 1&#10;Option 2&#10;Option 3"></textarea>
+                            <div class="form-text">Write one option per line. Minimum two options.</div>
+                            <button class="btn btn-primary mt-2" type="submit"><i class="fas fa-plus me-1"></i>Add Question</button>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="poll-panel h-100">
+                <div class="poll-panel-heading"><span><i class="fas fa-users me-2"></i>Eligible Voters</span><span class="badge bg-primary">@poll.Voters.Count</span></div>
+                <div class="p-3 p-lg-4">
+                    @if (!structureLocked)
+                    {
+                        @if (poll.EventId.HasValue)
+                        {
+                            <form asp-action="ImportEventSeniors" asp-route-id="@poll.Id" method="post" class="mb-3">
+                                <button class="btn btn-outline-info w-100" type="submit"><i class="fas fa-file-import me-2"></i>Import Seniors From @poll.Event?.Name</button>
+                            </form>
+                        }
+                        <form asp-action="AddVoters" asp-route-id="@poll.Id" method="post" class="add-box mb-3">
+                            <h5>Add names and phone numbers</h5>
+                            <textarea name="votersText" class="form-control" rows="6" required placeholder="Ahmed Mohamed, 01012345678&#10;Sara Ali, 01123456789"></textarea>
+                            <div class="form-text">One person per line: Name, Phone Number. You can paste up to 2,000 people.</div>
+                            <button class="btn btn-primary mt-2" type="submit"><i class="fas fa-user-plus me-1"></i>Add Voters</button>
+                        </form>
+                    }
+
+                    <div class="voter-list">
+                    @if (poll.Voters.Count == 0) { <p class="text-white-50">No eligible voters added yet.</p> }
+                    @foreach (var voter in poll.Voters)
+                    {
+                        <div class="voter-row">
+                            <div><strong>@voter.Name</strong><small>@voter.PhoneNumber</small></div>
+                            <div class="d-flex align-items-center gap-2">
+                                @if (voter.HasVoted) { <span class="badge bg-success">Voted</span> }
+                                else if (voter.IdentifiedAtUtc.HasValue) { <span class="badge bg-warning text-dark">Started</span> }
+                                else { <span class="badge bg-secondary">Waiting</span> }
+                                @if (!structureLocked)
+                                {
+                                    <form asp-action="RemoveVoter" asp-route-id="@poll.Id" asp-route-voterId="@voter.Id" method="post">
+                                        <button class="btn btn-sm btn-outline-danger" type="submit" title="Remove"><i class="fas fa-xmark"></i></button>
+                                    </form>
+                                }
+                            </div>
+                        </div>
+                    }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!poll.Voters.Any(v => v.HasVoted))
+    {
+        <form asp-action="Delete" asp-route-id="@poll.Id" method="post" class="mt-4 text-end" onsubmit="return confirm('Delete this poll permanently?')">
+            <button class="btn btn-outline-danger" type="submit"><i class="fas fa-trash me-1"></i>Delete Draft</button>
+        </form>
+    }
+</div>
+
+@section Scripts {
+<script>
+    document.getElementById('copyPollUrl').addEventListener('click', async function () {
+        const input = document.getElementById('publicPollUrl');
+        try { await navigator.clipboard.writeText(input.value); }
+        catch { input.select(); document.execCommand('copy'); }
+        this.innerHTML = '<i class="fas fa-check me-1"></i>Copied';
+        setTimeout(() => this.innerHTML = '<i class="fas fa-copy me-1"></i>Copy', 1500);
+    });
+</script>
+}

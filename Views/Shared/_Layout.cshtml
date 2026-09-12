@@ -79,6 +79,9 @@
                 </a>
                 @if (User.IsInRole("Admin"))
                 {
+                    <a class="nav-link text-light px-1 px-sm-2" href="/Polls" title="Voting">
+                        <i class="fas fa-square-poll-vertical"></i><span class="d-none d-md-inline ms-1">Voting</span>
+                    </a>
                     <a class="nav-link text-light px-1 px-sm-2" href="/AuditLogs" title="Audit">
                         <i class="fas fa-shield-alt"></i><span class="d-none d-md-inline ms-1">Audit</span>
                     </a>

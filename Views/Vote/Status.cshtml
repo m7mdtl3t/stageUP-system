@@ -1,0 +1,13 @@
+@model VoteStatusViewModel
+@{
+    Layout = "_VoteLayout";
+    ViewData["Title"] = Model.Title;
+    var icon = Model.Kind switch { "success" => "fa-circle-check", "danger" => "fa-circle-xmark", "closed" => "fa-lock", _ => "fa-triangle-exclamation" };
+}
+
+<section class="vote-card vote-status @Model.Kind">
+    <div class="status-icon"><i class="fas @icon"></i></div>
+    <small class="poll-name">@Model.PollTitle</small>
+    <h1>@Model.Title</h1>
+    <p>@Model.Message</p>
+</section>

@@ -17,6 +17,12 @@ namespace VivuqeQRSystem.Data
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<FinanceTransaction> FinanceTransactions { get; set; }
         public DbSet<FinanceContact> FinanceContacts { get; set; }
+        public DbSet<Poll> Polls { get; set; }
+        public DbSet<PollQuestion> PollQuestions { get; set; }
+        public DbSet<PollOption> PollOptions { get; set; }
+        public DbSet<PollVoter> PollVoters { get; set; }
+        public DbSet<PollAnswer> PollAnswers { get; set; }
+        public DbSet<PollVoteAttempt> PollVoteAttempts { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -116,6 +122,68 @@ namespace VivuqeQRSystem.Data
                 entity.Property(e => e.JobTitle).IsRequired().HasMaxLength(100);
                 entity.HasIndex(e => e.Name);
                 entity.HasIndex(e => e.IsActive);
+            });
+
+            modelBuilder.Entity<Poll>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
+                entity.Property(e => e.PublicToken).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.CreatedByUsername).IsRequired().HasMaxLength(100);
+                entity.HasIndex(e => e.PublicToken).IsUnique();
+                entity.HasIndex(e => e.EventId);
+                entity.HasIndex(e => e.IsPublished);
+                entity.HasOne(e => e.Event).WithMany().HasForeignKey(e => e.EventId).OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<PollQuestion>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Text).IsRequired().HasMaxLength(500);
+                entity.HasIndex(e => new { e.PollId, e.SortOrder });
+                entity.HasOne(e => e.Poll).WithMany(e => e.Questions).HasForeignKey(e => e.PollId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<PollOption>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Text).IsRequired().HasMaxLength(300);
+                entity.HasIndex(e => new { e.PollQuestionId, e.SortOrder });
+                entity.HasOne(e => e.Question).WithMany(e => e.Options).HasForeignKey(e => e.PollQuestionId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<PollVoter>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+                entity.Property(e => e.PhoneNumber).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.NormalizedPhone).IsRequired().HasMaxLength(30);
+                entity.HasIndex(e => new { e.PollId, e.NormalizedPhone }).IsUnique();
+                entity.HasIndex(e => new { e.PollId, e.VoteDeviceHash }).IsUnique().HasFilter("VoteDeviceHash IS NOT NULL");
+                entity.HasIndex(e => new { e.PollId, e.VoteFingerprintHash }).IsUnique().HasFilter("VoteFingerprintHash IS NOT NULL");
+                entity.HasIndex(e => e.HasVoted);
+                entity.HasOne(e => e.Poll).WithMany(e => e.Voters).HasForeignKey(e => e.PollId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<PollAnswer>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasIndex(e => new { e.PollVoterId, e.PollQuestionId }).IsUnique();
+                entity.HasIndex(e => e.PollOptionId);
+                entity.HasOne(e => e.Voter).WithMany(e => e.Answers).HasForeignKey(e => e.PollVoterId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(e => e.Question).WithMany(e => e.Answers).HasForeignKey(e => e.PollQuestionId).OnDelete(DeleteBehavior.NoAction);
+                entity.HasOne(e => e.Option).WithMany(e => e.Answers).HasForeignKey(e => e.PollOptionId).OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<PollVoteAttempt>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Outcome).IsRequired().HasMaxLength(50);
+                entity.HasIndex(e => new { e.PollId, e.OccurredAtUtc });
+                entity.HasIndex(e => e.DeviceHash);
+                entity.HasIndex(e => e.FingerprintHash);
+                entity.HasIndex(e => e.IpHash);
+                entity.HasOne(e => e.Poll).WithMany(e => e.Attempts).HasForeignKey(e => e.PollId).OnDelete(DeleteBehavior.Cascade);
             });
         }
     }
