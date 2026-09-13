@@ -24,6 +24,7 @@
     </div>
 
     @if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
+    @if (TempData["Error"] is string error) { <div class="alert alert-danger">@error</div> }
 
     <div class="row g-3 mb-4">
         <div class="col-md-4"><div class="result-stat"><span>Eligible voters</span><strong>@poll.Voters.Count</strong></div></div>
@@ -56,26 +57,45 @@
         <div class="poll-panel-heading"><span><i class="fas fa-list-check me-2"></i>Voter Details</span></div>
         <div class="table-responsive">
             <table class="table poll-table mb-0">
-                <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Submitted</th>@foreach (var q in poll.Questions) { <th>@q.Text</th> }<th></th></tr></thead>
+                <thead><tr><th>Name</th><th>Phone</th><th>Status</th><th>Submitted</th>@foreach (var q in poll.Questions) { <th>@q.Text</th> }<th>Action</th></tr></thead>
                 <tbody>
                 @foreach (var voter in poll.Voters)
                 {
                     <tr>
                         <td class="fw-bold">@voter.Name</td>
                         <td class="text-nowrap">@voter.PhoneNumber</td>
-                        <td>@if (voter.HasVoted) { <span class="badge bg-success">Voted</span> } else if (voter.IdentifiedAtUtc.HasValue) { <span class="badge bg-warning text-dark">Started</span> } else { <span class="badge bg-secondary">Not voted</span> }</td>
+                        <td>
+                            @if (voter.HasVoted)
+                            {
+                                <span class="badge bg-success">Voted</span>
+                                @if (Model.AdminSubmittedVoterIds.Contains(voter.Id))
+                                {
+                                    <span class="badge bg-info text-dark">Admin-assisted</span>
+                                }
+                            }
+                            else if (voter.IdentifiedAtUtc.HasValue) { <span class="badge bg-warning text-dark">Started</span> }
+                            else { <span class="badge bg-secondary">Not voted</span> }
+                        </td>
                         <td class="text-nowrap">@(voter.VotedAtUtc.HasValue ? EgyptTime.FromUtc(voter.VotedAtUtc.Value).ToString("dd/MM/yyyy HH:mm") : "—")</td>
                         @foreach (var question in poll.Questions)
                         {
                             <td>@(voter.Answers.FirstOrDefault(a => a.PollQuestionId == question.Id)?.Option.Text ?? "—")</td>
                         }
                         <td>
+                            <div class="d-flex gap-2">
+                            @if (!voter.HasVoted)
+                            {
+                                <a asp-action="AdminVote" asp-route-id="@poll.Id" asp-route-voterId="@voter.Id" class="btn btn-sm btn-outline-info text-nowrap">
+                                    <i class="fas fa-user-check me-1"></i>Vote for voter
+                                </a>
+                            }
                             @if (voter.HasVoted || voter.IdentifiedAtUtc.HasValue)
                             {
                                 <form asp-action="ResetVoter" asp-route-id="@poll.Id" asp-route-voterId="@voter.Id" method="post" onsubmit="return confirm('Clear this person’s answers and allow them to vote again?')">
                                     <button class="btn btn-sm btn-outline-warning text-nowrap" type="submit"><i class="fas fa-rotate-left me-1"></i>Reset</button>
                                 </form>
                             }
+                            </div>
                         </td>
                     </tr>
                 }

@@ -25,6 +25,7 @@ namespace VivuqeQRSystem.Controllers
         public async Task<IActionResult> Index()
         {
             var polls = await _context.Polls
+                .AsSplitQuery()
                 .Include(p => p.Event)
                 .Include(p => p.Questions)
                 .Include(p => p.Voters)
@@ -70,6 +71,7 @@ namespace VivuqeQRSystem.Controllers
         public async Task<IActionResult> Setup(int id)
         {
             var poll = await _context.Polls
+                .AsSplitQuery()
                 .Include(p => p.Event)
                 .Include(p => p.Questions.OrderBy(q => q.SortOrder)).ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
                 .Include(p => p.Voters.OrderBy(v => v.Name))
@@ -237,6 +239,7 @@ namespace VivuqeQRSystem.Controllers
         public async Task<IActionResult> Results(int id)
         {
             var poll = await _context.Polls
+                .AsSplitQuery()
                 .Include(p => p.Event)
                 .Include(p => p.Questions.OrderBy(q => q.SortOrder)).ThenInclude(q => q.Options.OrderBy(o => o.SortOrder)).ThenInclude(o => o.Answers)
                 .Include(p => p.Voters.OrderBy(v => v.Name)).ThenInclude(v => v.Answers).ThenInclude(a => a.Option)
@@ -250,7 +253,165 @@ namespace VivuqeQRSystem.Controllers
                     || a.Outcome == "FingerprintMatchReview"
                     || a.Outcome == "RateLimited"))
                 .OrderByDescending(a => a.OccurredAtUtc).Take(200).ToListAsync();
-            return View(new PollResultsViewModel { Poll = poll, SuspiciousAttempts = suspicious });
+            var adminSubmittedVoterIds = (await _context.PollVoteAttempts.AsNoTracking()
+                .Where(a => a.PollId == id && a.PollVoterId.HasValue && a.Outcome == "AdminCompleted")
+                .Select(a => a.PollVoterId!.Value)
+                .ToListAsync()).ToHashSet();
+            return View(new PollResultsViewModel
+            {
+                Poll = poll,
+                SuspiciousAttempts = suspicious,
+                AdminSubmittedVoterIds = adminSubmittedVoterIds
+            });
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> ToggleLiveResults(int id)
+        {
+            var poll = await _context.Polls.FirstOrDefaultAsync(p => p.Id == id);
+            if (poll == null) return NotFound();
+
+            poll.LiveResultsToken ??= Convert.ToHexString(RandomNumberGenerator.GetBytes(18)).ToLowerInvariant();
+            poll.IsLiveResultsEnabled = !poll.IsLiveResultsEnabled;
+            await _context.SaveChangesAsync();
+            await _auditService.LogAsync(poll.IsLiveResultsEnabled ? "EnableLiveResults" : "DisableLiveResults",
+                "Poll", poll.Id.ToString(), poll.Title);
+            TempData["Success"] = poll.IsLiveResultsEnabled
+                ? "The public live results link is active."
+                : "The public live results link is disabled.";
+            return RedirectToAction(nameof(Setup), new { id });
+        }
+
+        public async Task<IActionResult> AdminVote(int id, int voterId)
+        {
+            var model = await LoadAdminVoteAsync(id, voterId);
+            if (model == null) return NotFound();
+            if (!model.Poll.IsPublished)
+            {
+                TempData["Error"] = "Open the poll before submitting an assisted vote.";
+                return RedirectToAction(nameof(Results), new { id });
+            }
+            if (model.Voter.HasVoted)
+            {
+                TempData["Error"] = "This voter has already submitted a vote.";
+                return RedirectToAction(nameof(Results), new { id });
+            }
+            return View(model);
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> AdminVote(int id, AdminVoteViewModel model)
+        {
+            var poll = await _context.Polls
+                .AsSplitQuery()
+                .Include(p => p.Questions.OrderBy(q => q.SortOrder))
+                .ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
+                .FirstOrDefaultAsync(p => p.Id == id);
+            if (poll == null) return NotFound();
+            if (!poll.IsPublished)
+            {
+                TempData["Error"] = "Open the poll before submitting an assisted vote.";
+                return RedirectToAction(nameof(Results), new { id });
+            }
+
+            var voter = await _context.PollVoters.FirstOrDefaultAsync(v => v.Id == model.VoterId && v.PollId == id);
+            if (voter == null) return NotFound();
+            if (voter.HasVoted)
+            {
+                TempData["Error"] = "This voter has already submitted a vote.";
+                return RedirectToAction(nameof(Results), new { id });
+            }
+
+            foreach (var question in poll.Questions)
+            {
+                if (!model.Answers.TryGetValue(question.Id, out var optionId)
+                    || !question.Options.Any(o => o.Id == optionId))
+                {
+                    ModelState.AddModelError(string.Empty, "Select one answer for every question.");
+                    break;
+                }
+            }
+
+            if (!ModelState.IsValid)
+            {
+                model.Poll = poll;
+                model.Voter = voter;
+                return View(model);
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            foreach (var question in poll.Questions)
+            {
+                _context.PollAnswers.Add(new PollAnswer
+                {
+                    PollVoterId = voter.Id,
+                    PollQuestionId = question.Id,
+                    PollOptionId = model.Answers[question.Id]
+                });
+            }
+            voter.HasVoted = true;
+            voter.IdentifiedAtUtc ??= DateTime.UtcNow;
+            voter.VotedAtUtc = DateTime.UtcNow;
+            _context.PollVoteAttempts.Add(new PollVoteAttempt
+            {
+                PollId = poll.Id,
+                PollVoterId = voter.Id,
+                EnteredPhoneLast4 = voter.NormalizedPhone[^Math.Min(4, voter.NormalizedPhone.Length)..],
+                DeviceHash = voter.VoteDeviceHash,
+                FingerprintHash = voter.VoteFingerprintHash,
+                IpHash = voter.VoteIpHash,
+                Outcome = "AdminCompleted",
+                OccurredAtUtc = DateTime.UtcNow
+            });
+
+            try
+            {
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (DbUpdateException)
+            {
+                await transaction.RollbackAsync();
+                TempData["Error"] = "The voter submitted at the same time. No second vote was added.";
+                return RedirectToAction(nameof(Results), new { id });
+            }
+
+            await _auditService.LogAsync("AdminVote", "PollVoter", voter.Id.ToString(),
+                $"{User.Identity?.Name ?? "Admin"} submitted a vote for {voter.Name} in '{poll.Title}'");
+            TempData["Success"] = $"Vote submitted for {voter.Name} by the administrator.";
+            return RedirectToAction(nameof(Results), new { id });
+        }
+
+        [AllowAnonymous]
+        [HttpGet("/Vote/Live/{token}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> Live(string token)
+        {
+            var model = await BuildLiveResultsAsync(token);
+            if (model == null) return NotFound();
+            return View("Live", model);
+        }
+
+        [AllowAnonymous]
+        [HttpGet("/Vote/Live/{token}/Data")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> LiveData(string token)
+        {
+            var model = await BuildLiveResultsAsync(token);
+            if (model == null) return NotFound();
+            return Json(new
+            {
+                title = model.Title,
+                isPollOpen = model.IsPollOpen,
+                submittedVotes = model.SubmittedVotes,
+                updatedAtUtc = DateTime.UtcNow,
+                questions = model.Questions.Select(q => new
+                {
+                    id = q.Id,
+                    text = q.Text,
+                    options = q.Options.Select(o => new { id = o.Id, text = o.Text, count = o.Count, percentage = o.Percentage })
+                })
+            });
         }
 
         [HttpPost]
@@ -266,6 +427,10 @@ namespace VivuqeQRSystem.Controllers
             voter.VoteDeviceHash = null;
             voter.VoteFingerprintHash = null;
             voter.VoteIpHash = null;
+            var adminAttempts = await _context.PollVoteAttempts
+                .Where(a => a.PollId == id && a.PollVoterId == voterId && a.Outcome == "AdminCompleted")
+                .ToListAsync();
+            _context.PollVoteAttempts.RemoveRange(adminAttempts);
             await _context.SaveChangesAsync();
             await _auditService.LogAsync("ResetVote", "PollVoter", voter.Id.ToString(), $"Reset vote for {voter.Name}");
             TempData["Success"] = $"{voter.Name} can vote again.";
@@ -304,5 +469,58 @@ namespace VivuqeQRSystem.Controllers
             .Where(line => line.Length > 0);
 
         private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        private async Task<AdminVoteViewModel?> LoadAdminVoteAsync(int id, int voterId)
+        {
+            var poll = await _context.Polls.AsNoTracking()
+                .AsSplitQuery()
+                .Include(p => p.Questions.OrderBy(q => q.SortOrder))
+                .ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
+                .FirstOrDefaultAsync(p => p.Id == id);
+            if (poll == null) return null;
+            var voter = await _context.PollVoters.AsNoTracking()
+                .FirstOrDefaultAsync(v => v.Id == voterId && v.PollId == id);
+            return voter == null ? null : new AdminVoteViewModel { Poll = poll, Voter = voter, VoterId = voter.Id };
+        }
+
+        private async Task<LivePollResultsViewModel?> BuildLiveResultsAsync(string token)
+        {
+            var poll = await _context.Polls.AsNoTracking()
+                .AsSplitQuery()
+                .Include(p => p.Questions.OrderBy(q => q.SortOrder))
+                .ThenInclude(q => q.Options.OrderBy(o => o.SortOrder))
+                .FirstOrDefaultAsync(p => p.LiveResultsToken == token && p.IsLiveResultsEnabled);
+            if (poll == null) return null;
+
+            var optionCounts = await _context.PollAnswers.AsNoTracking()
+                .Where(a => a.Question.PollId == poll.Id)
+                .GroupBy(a => a.PollOptionId)
+                .Select(group => new { OptionId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(item => item.OptionId, item => item.Count);
+
+            return new LivePollResultsViewModel
+            {
+                Title = poll.Title,
+                Description = poll.Description,
+                IsPollOpen = poll.IsPublished,
+                SubmittedVotes = await _context.PollVoters.AsNoTracking().CountAsync(v => v.PollId == poll.Id && v.HasVoted),
+                Questions = poll.Questions.Select(q =>
+                {
+                    var total = q.Options.Sum(o => optionCounts.GetValueOrDefault(o.Id));
+                    return new LivePollQuestionViewModel
+                    {
+                        Id = q.Id,
+                        Text = q.Text,
+                        Options = q.Options.Select(o => new LivePollOptionViewModel
+                        {
+                            Id = o.Id,
+                            Text = o.Text,
+                            Count = optionCounts.GetValueOrDefault(o.Id),
+                            Percentage = total == 0 ? 0 : Math.Round(optionCounts.GetValueOrDefault(o.Id) * 100m / total, 1)
+                        }).ToList()
+                    };
+                }).ToList()
+            };
+        }
     }
 }

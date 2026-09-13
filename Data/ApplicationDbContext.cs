@@ -129,8 +129,10 @@ namespace VivuqeQRSystem.Data
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
                 entity.Property(e => e.PublicToken).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.LiveResultsToken).HasMaxLength(64);
                 entity.Property(e => e.CreatedByUsername).IsRequired().HasMaxLength(100);
                 entity.HasIndex(e => e.PublicToken).IsUnique();
+                entity.HasIndex(e => e.LiveResultsToken).IsUnique().HasFilter("LiveResultsToken IS NOT NULL");
                 entity.HasIndex(e => e.EventId);
                 entity.HasIndex(e => e.IsPublished);
                 entity.HasOne(e => e.Event).WithMany().HasForeignKey(e => e.EventId).OnDelete(DeleteBehavior.SetNull);

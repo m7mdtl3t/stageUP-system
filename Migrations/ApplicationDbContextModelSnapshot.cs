@@ -356,6 +356,13 @@ namespace VivuqeQRSystem.Migrations
                     b.Property<bool>("IsPublished")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsLiveResultsEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LiveResultsToken")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PublicToken")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -374,6 +381,10 @@ namespace VivuqeQRSystem.Migrations
                     b.HasIndex("EventId");
 
                     b.HasIndex("IsPublished");
+
+                    b.HasIndex("LiveResultsToken")
+                        .IsUnique()
+                        .HasFilter("LiveResultsToken IS NOT NULL");
 
                     b.HasIndex("PublicToken")
                         .IsUnique();

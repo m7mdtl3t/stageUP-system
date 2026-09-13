@@ -1,0 +1,104 @@
+@model LivePollResultsViewModel
+@using System.Globalization
+@{
+    Layout = "_VoteLayout";
+    ViewData["Title"] = "Live Results";
+}
+
+<div class="live-results-card">
+    <div class="live-results-header">
+        <span class="live-pill"><i class="fas fa-circle"></i> LIVE RESULTS</span>
+        <h1 id="liveTitle">@Model.Title</h1>
+        @if (!string.IsNullOrWhiteSpace(Model.Description))
+        {
+            <p class="vote-description">@Model.Description</p>
+        }
+        <div class="live-summary">
+            <div><strong id="submittedVotes">@Model.SubmittedVotes</strong><span>Votes submitted</span></div>
+            <div><strong id="pollStatus">@(Model.IsPollOpen ? "OPEN" : "CLOSED")</strong><span>Poll status</span></div>
+        </div>
+    </div>
+
+    <div id="liveQuestions" class="live-questions">
+        @foreach (var question in Model.Questions)
+        {
+            <section class="live-question" data-question-id="@question.Id">
+                <h2>@question.Text</h2>
+                @foreach (var option in question.Options)
+                {
+                    <div class="live-option" data-option-id="@option.Id">
+                        <div class="live-option-line">
+                            <span>@option.Text</span>
+                            <strong><span class="option-count">@option.Count</span> <small>(<span class="option-percent">@option.Percentage</span>%)</small></strong>
+                        </div>
+                        <div class="live-progress"><div style="width:@option.Percentage.ToString(CultureInfo.InvariantCulture)%"></div></div>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+
+    <div class="live-updated"><i class="fas fa-rotate"></i> Updated automatically · <span id="lastUpdated">just now</span></div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    const dataUrl = window.location.pathname.replace(/\/$/, '') + '/Data';
+    const questionsHost = document.getElementById('liveQuestions');
+    const formatPercent = value => Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
+
+    function render(data) {
+        document.getElementById('liveTitle').textContent = data.title;
+        document.getElementById('submittedVotes').textContent = data.submittedVotes;
+        document.getElementById('pollStatus').textContent = data.isPollOpen ? 'OPEN' : 'CLOSED';
+        questionsHost.replaceChildren(...data.questions.map(question => {
+            const section = document.createElement('section');
+            section.className = 'live-question';
+            const heading = document.createElement('h2');
+            heading.textContent = question.text;
+            section.appendChild(heading);
+
+            question.options.forEach(option => {
+                const row = document.createElement('div');
+                row.className = 'live-option';
+                const line = document.createElement('div');
+                line.className = 'live-option-line';
+                const label = document.createElement('span');
+                label.textContent = option.text;
+                const total = document.createElement('strong');
+                total.textContent = `${option.count} (${formatPercent(option.percentage)}%)`;
+                line.append(label, total);
+                const progress = document.createElement('div');
+                progress.className = 'live-progress';
+                const bar = document.createElement('div');
+                bar.style.width = `${Math.max(0, Math.min(100, Number(option.percentage) || 0))}%`;
+                progress.appendChild(bar);
+                row.append(line, progress);
+                section.appendChild(row);
+            });
+            return section;
+        }));
+        document.getElementById('lastUpdated').textContent = new Date(data.updatedAtUtc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    async function refresh() {
+        try {
+            const response = await fetch(dataUrl, { cache: 'no-store', headers: { 'Accept': 'application/json' } });
+            if (!response.ok) {
+                if (response.status === 404) {
+                    questionsHost.innerHTML = '<div class="live-unavailable"><i class="fas fa-eye-slash"></i><strong>Live results are unavailable</strong><span>The administrator has disabled this public results link.</span></div>';
+                    document.getElementById('submittedVotes').textContent = '—';
+                    document.getElementById('pollStatus').textContent = 'UNAVAILABLE';
+                }
+                return;
+            }
+            render(await response.json());
+        } catch { }
+    }
+
+    refresh();
+    setInterval(refresh, 5000);
+})();
+</script>
+}

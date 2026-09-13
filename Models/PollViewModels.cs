@@ -56,6 +56,44 @@ namespace VivuqeQRSystem.Models
     {
         public Poll Poll { get; set; } = null!;
         public List<PollVoteAttempt> SuspiciousAttempts { get; set; } = [];
+        public HashSet<int> AdminSubmittedVoterIds { get; set; } = [];
+    }
+
+    public class AdminVoteViewModel
+    {
+        [ValidateNever]
+        public Poll Poll { get; set; } = null!;
+
+        public int VoterId { get; set; }
+
+        [ValidateNever]
+        public PollVoter Voter { get; set; } = null!;
+
+        public Dictionary<int, int> Answers { get; set; } = [];
+    }
+
+    public class LivePollResultsViewModel
+    {
+        public string Title { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public bool IsPollOpen { get; set; }
+        public int SubmittedVotes { get; set; }
+        public List<LivePollQuestionViewModel> Questions { get; set; } = [];
+    }
+
+    public class LivePollQuestionViewModel
+    {
+        public int Id { get; set; }
+        public string Text { get; set; } = string.Empty;
+        public List<LivePollOptionViewModel> Options { get; set; } = [];
+    }
+
+    public class LivePollOptionViewModel
+    {
+        public int Id { get; set; }
+        public string Text { get; set; } = string.Empty;
+        public int Count { get; set; }
+        public decimal Percentage { get; set; }
     }
 
     public class VoteStatusViewModel

@@ -15,6 +15,11 @@ namespace VivuqeQRSystem.Models
         [Required, StringLength(64)]
         public string PublicToken { get; set; } = string.Empty;
 
+        [StringLength(64)]
+        public string? LiveResultsToken { get; set; }
+
+        public bool IsLiveResultsEnabled { get; set; }
+
         public int? EventId { get; set; }
         public Event? Event { get; set; }
 

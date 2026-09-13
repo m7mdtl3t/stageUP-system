@@ -1,0 +1,56 @@
+@model AdminVoteViewModel
+@{
+    ViewData["Title"] = "Vote for Voter";
+}
+<link rel="stylesheet" href="~/css/polls.css" />
+
+<div class="poll-admin-page poll-form-width">
+    <a asp-action="Results" asp-route-id="@Model.Poll.Id" class="text-white-50 text-decoration-none">
+        <i class="fas fa-arrow-left me-1"></i>Poll Results
+    </a>
+    <div class="poll-panel mt-3">
+        <div class="poll-panel-heading">
+            <span><i class="fas fa-user-check me-2"></i>Vote on behalf of a voter</span>
+            <span class="badge bg-info text-dark">Admin only</span>
+        </div>
+        <form asp-action="AdminVote" asp-route-id="@Model.Poll.Id" method="post" class="p-3 p-lg-4"
+              onsubmit="return confirm('Submit these answers? This will count as the selected voter’s vote.')">
+            <input asp-for="VoterId" type="hidden" />
+            <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+
+            <div class="admin-voter-summary mb-4">
+                <i class="fas fa-circle-user"></i>
+                <div>
+                    <small>Voting for</small>
+                    <strong>@Model.Voter.Name</strong>
+                    <span>@Model.Voter.PhoneNumber</span>
+                </div>
+            </div>
+
+            @foreach (var question in Model.Poll.Questions)
+            {
+                <fieldset class="admin-vote-question">
+                    <legend>@(question.SortOrder + 1). @question.Text</legend>
+                    <div class="vote-options">
+                        @foreach (var option in question.Options)
+                        {
+                            <label class="vote-option">
+                                <input type="radio" name="Answers[@question.Id]" value="@option.Id"
+                                       checked="@(Model.Answers.TryGetValue(question.Id, out var selected) && selected == option.Id)" required />
+                                <span class="option-marker"><i class="fas fa-check"></i></span>
+                                <span>@option.Text</span>
+                            </label>
+                        }
+                    </div>
+                </fieldset>
+            }
+
+            <div class="alert alert-info mt-4">
+                <i class="fas fa-circle-info me-2"></i>The results will mark this vote as <strong>Admin-assisted</strong> and record it in the audit log.
+            </div>
+            <button class="btn btn-success btn-lg w-100" type="submit">
+                <i class="fas fa-check-double me-2"></i>Submit Vote for @Model.Voter.Name
+            </button>
+        </form>
+    </div>
+</div>
