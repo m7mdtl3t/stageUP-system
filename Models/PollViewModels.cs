@@ -94,6 +94,7 @@ namespace VivuqeQRSystem.Models
         public string Text { get; set; } = string.Empty;
         public int Count { get; set; }
         public decimal Percentage { get; set; }
+        public List<string> VoterNames { get; set; } = [];
     }
 
     public class VoteStatusViewModel

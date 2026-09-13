@@ -131,6 +131,13 @@
 .live-option-line small { color: #bcb6d0; }
 .live-progress { height: 10px; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.1); }
 .live-progress > div { height: 100%; border-radius: inherit; background: linear-gradient(90deg,#7454f8,#2dd4bf); transition: width .5s ease; }
+.live-voters { margin-top: .65rem; border-top: 1px solid rgba(255,255,255,.08); padding-top: .55rem; }
+.live-voters summary { width: max-content; color: #bdb7d1; cursor: pointer; font-size: .82rem; font-weight: 700; }
+.live-voters summary::marker { color: #8f6dff; }
+.live-voter-names { display: flex; flex-wrap: wrap; gap: .45rem; padding-top: .65rem; }
+.live-voter-names > span { display: inline-flex; align-items: center; gap: .4rem; padding: .38rem .6rem; color: #eef2ff; background: rgba(116,84,248,.14); border: 1px solid rgba(167,139,250,.22); border-radius: 999px; font-size: .78rem; }
+.live-voter-names i { color: #67e8c8; font-size: .68rem; }
+.live-voter-names .live-no-voters { color: #918ba8; background: transparent; border-style: dashed; }
 .live-updated { padding: 0 1.3rem 1.3rem; text-align: center; color: #918ba8; font-size: .8rem; }
 .live-unavailable { padding: 2rem 1rem; display: grid; justify-items: center; gap: .55rem; text-align: center; color: #c9c4da; }
 .live-unavailable i { color: #fbbf24; font-size: 2rem; }

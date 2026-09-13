@@ -407,7 +407,14 @@ namespace VivuqeQRSystem.Controllers
                 {
                     id = q.Id,
                     text = q.Text,
-                    options = q.Options.Select(o => new { id = o.Id, text = o.Text, count = o.Count, percentage = o.Percentage })
+                    options = q.Options.Select(o => new
+                    {
+                        id = o.Id,
+                        text = o.Text,
+                        count = o.Count,
+                        percentage = o.Percentage,
+                        voterNames = o.VoterNames
+                    })
                 })
             });
         }
@@ -496,6 +503,11 @@ namespace VivuqeQRSystem.Controllers
                 .Select(group => new { OptionId = group.Key, Count = group.Count() })
                 .ToDictionaryAsync(item => item.OptionId, item => item.Count);
 
+            var optionVoters = await _context.PollAnswers.AsNoTracking()
+                .Where(a => a.Question.PollId == poll.Id && a.Voter.HasVoted)
+                .Select(a => new { a.PollOptionId, VoterName = a.Voter.Name })
+                .ToListAsync();
+
             return new LivePollResultsViewModel
             {
                 Title = poll.Title,
@@ -514,7 +526,12 @@ namespace VivuqeQRSystem.Controllers
                             Id = o.Id,
                             Text = o.Text,
                             Count = optionCounts.GetValueOrDefault(o.Id),
-                            Percentage = total == 0 ? 0 : Math.Round(optionCounts.GetValueOrDefault(o.Id) * 100m / total, 1)
+                            Percentage = total == 0 ? 0 : Math.Round(optionCounts.GetValueOrDefault(o.Id) * 100m / total, 1),
+                            VoterNames = optionVoters
+                                .Where(v => v.PollOptionId == o.Id)
+                                .Select(v => v.VoterName)
+                                .OrderBy(name => name)
+                                .ToList()
                         }).ToList()
                     };
                 }).ToList()

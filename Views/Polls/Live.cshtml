@@ -32,6 +32,22 @@
                             <strong><span class="option-count">@option.Count</span> <small>(<span class="option-percent">@option.Percentage</span>%)</small></strong>
                         </div>
                         <div class="live-progress"><div style="width:@option.Percentage.ToString(CultureInfo.InvariantCulture)%"></div></div>
+                        <details class="live-voters" data-empty="@(option.VoterNames.Count == 0 ? "true" : "false")">
+                            <summary>@option.VoterNames.Count voter(s)</summary>
+                            <div class="live-voter-names">
+                                @if (option.VoterNames.Count == 0)
+                                {
+                                    <span class="live-no-voters">No votes yet.</span>
+                                }
+                                else
+                                {
+                                    @foreach (var name in option.VoterNames)
+                                    {
+                                        <span><i class="fas fa-user"></i>@name</span>
+                                    }
+                                }
+                            </div>
+                        </details>
                     </div>
                 }
             </section>
@@ -74,7 +90,30 @@
                 const bar = document.createElement('div');
                 bar.style.width = `${Math.max(0, Math.min(100, Number(option.percentage) || 0))}%`;
                 progress.appendChild(bar);
-                row.append(line, progress);
+                const voters = document.createElement('details');
+                voters.className = 'live-voters';
+                const summary = document.createElement('summary');
+                const voterNames = Array.isArray(option.voterNames) ? option.voterNames : [];
+                summary.textContent = `${voterNames.length} voter(s)`;
+                const names = document.createElement('div');
+                names.className = 'live-voter-names';
+                if (voterNames.length === 0) {
+                    voters.dataset.empty = 'true';
+                    const empty = document.createElement('span');
+                    empty.className = 'live-no-voters';
+                    empty.textContent = 'No votes yet.';
+                    names.appendChild(empty);
+                } else {
+                    voterNames.forEach(voterName => {
+                        const person = document.createElement('span');
+                        const icon = document.createElement('i');
+                        icon.className = 'fas fa-user';
+                        person.append(icon, document.createTextNode(voterName));
+                        names.appendChild(person);
+                    });
+                }
+                voters.append(summary, names);
+                row.append(line, progress, voters);
                 section.appendChild(row);
             });
             return section;
