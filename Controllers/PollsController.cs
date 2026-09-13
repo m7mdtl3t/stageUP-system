@@ -132,7 +132,6 @@ namespace VivuqeQRSystem.Controllers
         {
             var poll = await _context.Polls.Include(p => p.Voters).FirstOrDefaultAsync(p => p.Id == id);
             if (poll == null) return NotFound();
-            if (poll.Voters.Any(v => v.HasVoted)) return StructureLocked(id);
 
             var added = 0;
             var skipped = 0;
@@ -167,7 +166,6 @@ namespace VivuqeQRSystem.Controllers
         {
             var poll = await _context.Polls.Include(p => p.Voters).FirstOrDefaultAsync(p => p.Id == id);
             if (poll == null) return NotFound();
-            if (poll.Voters.Any(v => v.HasVoted)) return StructureLocked(id);
             if (!poll.EventId.HasValue)
             {
                 TempData["Error"] = "Link the poll to an event before importing its seniors.";
@@ -455,7 +453,7 @@ namespace VivuqeQRSystem.Controllers
 
         private IActionResult StructureLocked(int id)
         {
-            TempData["Error"] = "Questions and voter lists are locked after the first vote. Close the poll or reset recorded votes first.";
+            TempData["Error"] = "Questions and existing voters are locked after the first vote. You can still add new eligible voters.";
             return RedirectToAction(nameof(Setup), new { id });
         }
 

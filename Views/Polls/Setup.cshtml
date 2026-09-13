@@ -72,7 +72,7 @@
 
     @if (structureLocked)
     {
-        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>Questions and voter lists are locked because @votedCount vote(s) have been recorded.</div>
+        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>Questions and existing voters are locked because @votedCount vote(s) have been recorded. You can still add new eligible voters.</div>
     }
 
     <div class="row g-4">
@@ -114,21 +114,18 @@
             <div class="poll-panel h-100">
                 <div class="poll-panel-heading"><span><i class="fas fa-users me-2"></i>Eligible Voters</span><span class="badge bg-primary">@poll.Voters.Count</span></div>
                 <div class="p-3 p-lg-4">
-                    @if (!structureLocked)
+                    @if (poll.EventId.HasValue)
                     {
-                        @if (poll.EventId.HasValue)
-                        {
-                            <form asp-action="ImportEventSeniors" asp-route-id="@poll.Id" method="post" class="mb-3">
-                                <button class="btn btn-outline-info w-100" type="submit"><i class="fas fa-file-import me-2"></i>Import Seniors From @poll.Event?.Name</button>
-                            </form>
-                        }
-                        <form asp-action="AddVoters" asp-route-id="@poll.Id" method="post" class="add-box mb-3">
-                            <h5>Add names and phone numbers</h5>
-                            <textarea name="votersText" class="form-control" rows="6" required placeholder="Ahmed Mohamed, 01012345678&#10;Sara Ali, 01123456789"></textarea>
-                            <div class="form-text">One person per line: Name, Phone Number. You can paste up to 2,000 people.</div>
-                            <button class="btn btn-primary mt-2" type="submit"><i class="fas fa-user-plus me-1"></i>Add Voters</button>
+                        <form asp-action="ImportEventSeniors" asp-route-id="@poll.Id" method="post" class="mb-3">
+                            <button class="btn btn-outline-info w-100" type="submit"><i class="fas fa-file-import me-2"></i>Import New Seniors From @poll.Event?.Name</button>
                         </form>
                     }
+                    <form asp-action="AddVoters" asp-route-id="@poll.Id" method="post" class="add-box mb-3">
+                        <h5>Add more names and phone numbers</h5>
+                        <textarea name="votersText" class="form-control" rows="6" required placeholder="Ahmed Mohamed, 01012345678&#10;Sara Ali, 01123456789"></textarea>
+                        <div class="form-text">You can add voters before or during voting. Existing and duplicate phone numbers are skipped automatically.</div>
+                        <button class="btn btn-primary mt-2" type="submit"><i class="fas fa-user-plus me-1"></i>Add Voters</button>
+                    </form>
 
                     <div class="voter-list">
                     @if (poll.Voters.Count == 0) { <p class="text-white-50">No eligible voters added yet.</p> }
