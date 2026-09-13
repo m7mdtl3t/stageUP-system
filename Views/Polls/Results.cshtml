@@ -53,6 +53,61 @@
     }
     </div>
 
+    @if (!poll.IsPublished && voted > 0)
+    {
+        <div class="poll-panel mb-4">
+            <div class="poll-panel-heading">
+                <span><i class="fas fa-users-viewfinder me-2"></i>Who Chose Each Option</span>
+                <span class="badge bg-secondary">Visible to admin only</span>
+            </div>
+            <div class="p-3 p-lg-4 option-voter-breakdown">
+                @foreach (var question in poll.Questions)
+                {
+                    <section class="option-voter-question">
+                        <h4>@question.Text</h4>
+                        <div class="option-voter-groups">
+                            @foreach (var option in question.Options)
+                            {
+                                var optionVoters = poll.Voters
+                                    .Where(v => v.HasVoted && v.Answers.Any(a => a.PollQuestionId == question.Id && a.PollOptionId == option.Id))
+                                    .OrderBy(v => v.Name)
+                                    .ToList();
+                                <details class="option-voter-group">
+                                    <summary>
+                                        <span>@option.Text</span>
+                                        <span class="badge bg-primary">@optionVoters.Count voter(s)</span>
+                                    </summary>
+                                    <div class="option-voter-list">
+                                        @if (optionVoters.Count == 0)
+                                        {
+                                            <p class="text-white-50 mb-0">No one chose this option.</p>
+                                        }
+                                        else
+                                        {
+                                            @foreach (var voter in optionVoters)
+                                            {
+                                                <div class="option-voter-person">
+                                                    <div>
+                                                        <strong>@voter.Name</strong>
+                                                        <small>@voter.PhoneNumber</small>
+                                                    </div>
+                                                    @if (Model.AdminSubmittedVoterIds.Contains(voter.Id))
+                                                    {
+                                                        <span class="badge bg-info text-dark">Admin-assisted</span>
+                                                    }
+                                                </div>
+                                            }
+                                        }
+                                    </div>
+                                </details>
+                            }
+                        </div>
+                    </section>
+                }
+            </div>
+        </div>
+    }
+
     <div class="poll-panel mb-4">
         <div class="poll-panel-heading"><span><i class="fas fa-list-check me-2"></i>Voter Details</span></div>
         <div class="table-responsive">

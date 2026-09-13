@@ -35,6 +35,17 @@
 .result-option .progress { height: 9px; background: rgba(255,255,255,.1); }
 .result-option .progress-bar { background: linear-gradient(90deg,#7454f8,#2dd4bf); }
 .result-option small { color: #bdb7d1; }
+.option-voter-breakdown { display: grid; gap: 1.25rem; }
+.option-voter-question { padding-bottom: 1.25rem; border-bottom: 1px solid rgba(255,255,255,.12); }
+.option-voter-question:last-child { padding-bottom: 0; border-bottom: 0; }
+.option-voter-question h4 { margin-bottom: 1rem; font-size: 1.12rem; }
+.option-voter-groups { display: grid; gap: .7rem; }
+.option-voter-group { overflow: hidden; border: 1px solid rgba(255,255,255,.13); border-radius: 13px; background: rgba(255,255,255,.035); }
+.option-voter-group summary { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .85rem 1rem; cursor: pointer; font-weight: 700; }
+.option-voter-group summary::marker { color: #8f6dff; }
+.option-voter-list { padding: 0 1rem .75rem; }
+.option-voter-person { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .65rem .2rem; border-top: 1px solid rgba(255,255,255,.09); }
+.option-voter-person small { display: block; color: #aaa4c2; }
 .poll-table { --bs-table-bg: transparent; --bs-table-color: #f8fafc; --bs-table-border-color: rgba(255,255,255,.11); min-width: 820px; }
 .poll-table th { color: #c8c2dc; white-space: nowrap; font-size: .8rem; padding: .9rem 1rem; }
 .poll-table td { padding: .85rem 1rem; vertical-align: middle; }
