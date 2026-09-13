@@ -247,6 +247,7 @@ namespace VivuqeQRSystem.Controllers
                     || a.Outcome == "FingerprintAlreadyUsed"
                     || a.Outcome == "PhoneAlreadyClaimed"
                     || a.Outcome == "AlreadyVoted"
+                    || a.Outcome == "FingerprintMatchReview"
                     || a.Outcome == "RateLimited"))
                 .OrderByDescending(a => a.OccurredAtUtc).Take(200).ToListAsync();
             return View(new PollResultsViewModel { Poll = poll, SuspiciousAttempts = suspicious });

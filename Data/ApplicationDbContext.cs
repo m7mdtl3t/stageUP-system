@@ -160,7 +160,7 @@ namespace VivuqeQRSystem.Data
                 entity.Property(e => e.NormalizedPhone).IsRequired().HasMaxLength(30);
                 entity.HasIndex(e => new { e.PollId, e.NormalizedPhone }).IsUnique();
                 entity.HasIndex(e => new { e.PollId, e.VoteDeviceHash }).IsUnique().HasFilter("VoteDeviceHash IS NOT NULL");
-                entity.HasIndex(e => new { e.PollId, e.VoteFingerprintHash }).IsUnique().HasFilter("VoteFingerprintHash IS NOT NULL");
+                entity.HasIndex(e => new { e.PollId, e.VoteFingerprintHash }).HasFilter("VoteFingerprintHash IS NOT NULL");
                 entity.HasIndex(e => e.HasVoted);
                 entity.HasOne(e => e.Poll).WithMany(e => e.Voters).HasForeignKey(e => e.PollId).OnDelete(DeleteBehavior.Cascade);
             });

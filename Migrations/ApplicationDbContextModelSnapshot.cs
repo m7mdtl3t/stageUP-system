@@ -562,7 +562,6 @@ namespace VivuqeQRSystem.Migrations
                         .HasFilter("VoteDeviceHash IS NOT NULL");
 
                     b.HasIndex("PollId", "VoteFingerprintHash")
-                        .IsUnique()
                         .HasFilter("VoteFingerprintHash IS NOT NULL");
 
                     b.ToTable("PollVoters");

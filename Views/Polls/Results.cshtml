@@ -142,7 +142,7 @@
     </div>
 
     <div class="poll-panel">
-        <div class="poll-panel-heading"><span><i class="fas fa-shield-halved me-2"></i>Blocked Suspicious Attempts</span><span class="badge bg-danger">@Model.SuspiciousAttempts.Count</span></div>
+        <div class="poll-panel-heading"><span><i class="fas fa-shield-halved me-2"></i>Security Review Activity</span><span class="badge bg-danger">@Model.SuspiciousAttempts.Count</span></div>
         <div class="table-responsive">
             <table class="table poll-table mb-0">
                 <thead><tr><th>Time</th><th>Voter / phone</th><th>Network ID</th><th>Browser Storage ID</th><th>Device Fingerprint</th><th>Reason</th></tr></thead>
@@ -173,6 +173,7 @@
         "FingerprintAlreadyUsed" => "The same device fingerprint was used for another voter",
         "PhoneAlreadyClaimed" => "This phone number was opened from a different device",
         "AlreadyVoted" => "A submitted phone number was used again",
+        "FingerprintMatchReview" => "Similar device characteristics detected — vote was allowed",
         "RateLimited" => "Too many phone-number attempts",
         _ => outcome
     };

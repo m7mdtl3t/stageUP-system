@@ -64,15 +64,13 @@ namespace VivuqeQRSystem.Controllers
             var poll = await _context.Polls.AsNoTracking().FirstOrDefaultAsync(p => p.PublicToken == token);
             if (poll == null) return NotFound();
             if (!poll.IsPublished) return Json(new { blocked = false });
-            if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(fingerprint)
-                || deviceId.Length > 200 || fingerprint.Length > 2000)
+            if (string.IsNullOrWhiteSpace(deviceId) || deviceId.Length > 200)
                 return Json(new { blocked = false });
 
             var deviceHash = Hash(poll.PublicToken, deviceId);
-            var fingerprintHash = Hash(poll.PublicToken, fingerprint);
             var completedVoter = await _context.PollVoters.AsNoTracking()
                 .FirstOrDefaultAsync(v => v.PollId == poll.Id && v.HasVoted
-                    && (v.VoteDeviceHash == deviceHash || v.VoteFingerprintHash == fingerprintHash));
+                    && v.VoteDeviceHash == deviceHash);
 
             if (completedVoter == null) return Json(new { blocked = false });
 
@@ -102,7 +100,7 @@ namespace VivuqeQRSystem.Controllers
             var ipHash = Hash(poll.PublicToken, GetClientIp());
             var cutoff = DateTime.UtcNow.AddMinutes(-15);
             var deviceFailures = await _context.PollVoteAttempts.CountAsync(a => a.PollId == poll.Id && a.OccurredAtUtc >= cutoff
-                && (a.DeviceHash == deviceHash || a.FingerprintHash == fingerprintHash)
+                && a.DeviceHash == deviceHash
                 && (a.Outcome == "InvalidPhone" || a.Outcome == "PhoneAlreadyClaimed"));
             var ipFailures = await _context.PollVoteAttempts.CountAsync(a => a.PollId == poll.Id && a.OccurredAtUtc >= cutoff
                 && a.IpHash == ipHash && a.Outcome == "InvalidPhone");
@@ -126,19 +124,26 @@ namespace VivuqeQRSystem.Controllers
                 return StatusPage(poll.Title, "Vote already submitted", "This phone number has already voted. You are allowed to vote once only.", "warning");
             }
 
-            if (voter.VoteDeviceHash != null && (voter.VoteDeviceHash != deviceHash || voter.VoteFingerprintHash != fingerprintHash))
+            if (voter.VoteDeviceHash != null && voter.VoteDeviceHash != deviceHash)
             {
                 await RecordAttempt(poll.Id, voter.Id, normalizedPhone, deviceHash, fingerprintHash, ipHash, "PhoneAlreadyClaimed");
                 return StatusPage(poll.Title, "Access rejected", "This phone number is already active on another device. Contact the administrator if this was you.", "danger");
             }
 
             var deviceOwner = await _context.PollVoters.AsNoTracking().FirstOrDefaultAsync(v => v.PollId == poll.Id && v.Id != voter.Id
-                && (v.VoteDeviceHash == deviceHash || v.VoteFingerprintHash == fingerprintHash));
+                && v.VoteDeviceHash == deviceHash);
             if (deviceOwner != null)
             {
-                var outcome = deviceOwner.VoteDeviceHash == deviceHash ? "DeviceAlreadyUsed" : "FingerprintAlreadyUsed";
-                await RecordAttempt(poll.Id, voter.Id, normalizedPhone, deviceHash, fingerprintHash, ipHash, outcome);
-                return StatusPage(poll.Title, "Access rejected", "This device has already been used in this poll. Only one voter is allowed per device.", "danger");
+                await RecordAttempt(poll.Id, voter.Id, normalizedPhone, deviceHash, fingerprintHash, ipHash, "DeviceAlreadyUsed");
+                return StatusPage(poll.Title, "Access rejected", "This browser has already been used in this poll. Only one voter is allowed per browser.", "danger");
+            }
+
+            var similarFingerprintExists = await _context.PollVoters.AsNoTracking().AnyAsync(v => v.PollId == poll.Id
+                && v.Id != voter.Id && v.VoteFingerprintHash == fingerprintHash);
+            if (similarFingerprintExists)
+            {
+                _context.PollVoteAttempts.Add(NewAttempt(poll.Id, voter.Id, normalizedPhone,
+                    deviceHash, fingerprintHash, ipHash, "FingerprintMatchReview"));
             }
 
             voter.IdentifiedAtUtc ??= DateTime.UtcNow;
@@ -342,6 +347,6 @@ namespace VivuqeQRSystem.Controllers
         }
 
         private static string CookieName(int pollId) => $"StageUp.Vote.{pollId}";
-        private static string CompletedCookieName(int pollId) => $"StageUp.Vote.Completed.{pollId}";
+        private static string CompletedCookieName(int pollId) => $"StageUp.Vote.Completed.v2.{pollId}";
     }
 }
