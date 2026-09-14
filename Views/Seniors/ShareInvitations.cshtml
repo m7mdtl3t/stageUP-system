@@ -7,7 +7,7 @@
     var eventLocation = Model.Event?.TicketLocationDisplay ?? Model.Event?.Location ?? "Location TBD";
     var eventName = Model.Event?.TicketTitle ?? Model.Event?.Name ?? "Event Name";
     var eventTime = Model.Event?.TicketTimeDisplay ?? "6:00 PM (Doors close 9:00 PM)";
-    var welcomeMsg = Model.Event?.WhatsAppMessage ?? "You’re exclusively invited to the";
+    var whatsAppTemplate = Model.Event?.WhatsAppMessage;
     // inviteLink removed in favor of dynamic ticket links
 }
 
@@ -70,7 +70,7 @@
                                         data-ticket-token="@guest.TicketToken">
                                     <i class="fab fa-whatsapp me-1"></i>WhatsApp
                                 </button>
-                                <button class="btn btn-outline-light btn-sm copy-btn" data-name="@guest.Name" title="Copy Message">
+                                <button class="btn btn-outline-light btn-sm copy-btn" data-name="@guest.Name" data-ticket-token="@guest.TicketToken" title="Copy Message">
                                     <i class="fas fa-copy"></i>
                                 </button>
                             </div>
@@ -117,26 +117,42 @@
         const eventDate = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventDate));
         const eventLocation = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventLocation));
         const eventTime = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventTime));
-        const welcomeMsg = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(welcomeMsg));
+        const messageTemplate = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(whatsAppTemplate));
         // Base URL for ticket links
         const baseUrl = window.location.origin;
         
         // Build the invitation message with emojis
         function buildMessage(guestName, ticketToken) {
-            // Personalized Ticket Link
             const ticketLink = `${baseUrl}/Ticket/${ticketToken}`;
+            const defaultTemplate = `Hi {GuestName}! ✨
+You’re exclusively invited to {EventName}
 
-            return `Hi ${guestName}! ✨
-${welcomeMsg} ${eventName}
-
-📅 ${eventDate}
-⏰ ${eventTime}
-📍 ${eventLocation}
+📅 {Date}
+⏰ {Time}
+📍 {Location}
 
 Open your personalized invitation & location details:
-👉 ${ticketLink}
+👉 {TicketLink}
 
 See you there. 💙`;
+            const configuredTemplate = (messageTemplate || '').trim();
+            const hasVariables = /\{(GuestName|EventName|Date|Time|Location|TicketLink)\}/.test(configuredTemplate);
+            const template = configuredTemplate
+                ? (hasVariables ? configuredTemplate : defaultTemplate.replace('You’re exclusively invited to', configuredTemplate))
+                : defaultTemplate;
+            const values = {
+                '{GuestName}': guestName,
+                '{EventName}': eventName,
+                '{Date}': eventDate,
+                '{Time}': eventTime,
+                '{Location}': eventLocation,
+                '{TicketLink}': ticketLink
+            };
+
+            return Object.entries(values).reduce(
+                (message, [placeholder, value]) => message.split(placeholder).join(value || ''),
+                template
+            );
         }
 
         // WhatsApp button click
@@ -164,7 +180,8 @@ See you there. 💙`;
         document.querySelectorAll('.copy-btn').forEach(btn => {
             btn.addEventListener('click', function() {
                 const name = this.getAttribute('data-name');
-                const message = buildMessage(name);
+                const ticketToken = this.getAttribute('data-ticket-token');
+                const message = buildMessage(name, ticketToken);
                 navigator.clipboard.writeText(message).then(() => {
                     const icon = this.querySelector('i');
                     icon.className = 'fas fa-check text-success';

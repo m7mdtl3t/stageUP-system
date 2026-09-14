@@ -6,7 +6,7 @@
     var eventLocation = Model.Event?.TicketLocationDisplay ?? Model.Event?.Location ?? "Location TBD";
     var eventName = Model.Event?.TicketTitle ?? Model.Event?.Name ?? "Event Name";
     var eventTime = Model.Event?.TicketTimeDisplay ?? "6:00 PM (Doors close 9:00 PM)";
-    var welcomeMsg = Model.Event?.TicketWelcomeMessage ?? "You’re exclusively invited to the";
+    var whatsAppTemplate = Model.Event?.WhatsAppMessage;
     var guestCount = Model.Guests.Count;
 }
 
@@ -268,23 +268,41 @@
         const eventDateRaw = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventDate));
         const eventLocation = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventLocation));
         const eventTime = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventTime));
-        const welcomeMsg = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(welcomeMsg));
+        const messageTemplate = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(whatsAppTemplate));
         const guestInvitations = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Guests.Select(guest => new { name = guest.Name, token = guest.TicketToken })));
         const baseUrl = window.location.origin;
 
         function buildMessage(guestName, ticketToken) {
             const ticketLink = `${baseUrl}/Ticket/${ticketToken}`;
-            return `Hi ${guestName}! ✨
-${welcomeMsg} ${eventName}
+            const defaultTemplate = `Hi {GuestName}! ✨
+You’re exclusively invited to {EventName}
 
-📅 ${eventDateRaw}
-⏰ ${eventTime}
-📍 ${eventLocation}
+📅 {Date}
+⏰ {Time}
+📍 {Location}
 
 Open your personalized invitation & location details:
-👉 ${ticketLink}
+👉 {TicketLink}
 
 See you there. 💙`;
+            const configuredTemplate = (messageTemplate || '').trim();
+            const hasVariables = /\{(GuestName|EventName|Date|Time|Location|TicketLink)\}/.test(configuredTemplate);
+            const template = configuredTemplate
+                ? (hasVariables ? configuredTemplate : defaultTemplate.replace('You’re exclusively invited to', configuredTemplate))
+                : defaultTemplate;
+            const values = {
+                '{GuestName}': guestName,
+                '{EventName}': eventName,
+                '{Date}': eventDateRaw,
+                '{Time}': eventTime,
+                '{Location}': eventLocation,
+                '{TicketLink}': ticketLink
+            };
+
+            return Object.entries(values).reduce(
+                (message, [placeholder, value]) => message.split(placeholder).join(value || ''),
+                template
+            );
         }
 
         function buildAllInvitationsMessage() {

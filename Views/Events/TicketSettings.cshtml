@@ -79,9 +79,13 @@
                                     </div>
 
                                     <div class="mb-3">
-                                        <label asp-for="WhatsAppMessage" class="form-label text-white-50 small">Message Template</label>
-                                        <textarea asp-for="WhatsAppMessage" class="form-control" rows="4" placeholder="e.g. You’re exclusively invited to..."></textarea>
-                                        <div class="form-text text-white-50 x-small">The starting text for the WhatsApp invite.</div>
+                                        <label asp-for="WhatsAppMessage" class="form-label text-white-50 small">Full WhatsApp Message Template</label>
+                                        <textarea asp-for="WhatsAppMessage" class="form-control" rows="9" placeholder="Hi {GuestName}!&#10;You’re invited to {EventName}&#10;&#10;📅 {Date}&#10;⏰ {Time}&#10;📍 {Location}&#10;&#10;Your invitation:&#10;{TicketLink}"></textarea>
+                                        <div class="form-text text-white-50 x-small">
+                                            Write the complete message here. Available fields:
+                                            <code>{GuestName}</code>, <code>{EventName}</code>, <code>{Date}</code>,
+                                            <code>{Time}</code>, <code>{Location}</code>, <code>{TicketLink}</code>.
+                                        </div>
                                         <span asp-validation-for="WhatsAppMessage" class="text-danger small"></span>
                                     </div>
 
