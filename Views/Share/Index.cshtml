@@ -7,7 +7,6 @@
     var eventName = Model.Event?.TicketTitle ?? Model.Event?.Name ?? "Event Name";
     var eventTime = Model.Event?.TicketTimeDisplay ?? "6:00 PM (Doors close 9:00 PM)";
     var welcomeMsg = Model.Event?.TicketWelcomeMessage ?? "You’re exclusively invited to the";
-    var logoUrl = Model.Event?.LogoPath;
     var guestCount = Model.Guests.Count;
 }
 
@@ -39,64 +38,23 @@
             margin: 0;
             color: var(--text);
             font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-            background:
-                radial-gradient(circle at 15% 5%, rgba(139, 92, 246, .22), transparent 32rem),
-                radial-gradient(circle at 88% 30%, rgba(64, 217, 237, .12), transparent 28rem),
-                linear-gradient(145deg, #090817 0%, #111028 50%, #0c0b1d 100%);
+            background: linear-gradient(145deg, #0b0a1b 0%, #15122e 55%, #0c0b1d 100%);
         }
 
-        body::before {
-            content: "";
-            position: fixed;
-            inset: 0;
-            pointer-events: none;
-            background-image: linear-gradient(rgba(255,255,255,.018) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px);
-            background-size: 36px 36px;
-            mask-image: linear-gradient(to bottom, black, transparent 80%);
-        }
-
-        .share-page { position: relative; width: min(100% - 28px, 980px); margin-inline: auto; padding: 38px 0 24px; }
-        .hero-card, .guide-card, .guests-card { border: 1px solid var(--border); box-shadow: 0 24px 70px rgba(0, 0, 0, .28); backdrop-filter: blur(14px); }
+        .share-page { position: relative; width: min(100% - 28px, 920px); margin-inline: auto; padding: 24px 0 20px; }
+        .hero-card, .guide-card, .guests-card { border: 1px solid var(--border); box-shadow: 0 14px 38px rgba(0, 0, 0, .2); }
 
         .hero-card {
             position: relative;
             overflow: hidden;
-            padding: 34px 24px 30px;
+            padding: 28px 22px 25px;
             text-align: center;
             border-radius: 28px;
             background: linear-gradient(145deg, rgba(37, 31, 83, .94), rgba(20, 18, 48, .94));
         }
 
-        .hero-card::after {
-            content: "";
-            position: absolute;
-            width: 260px;
-            height: 260px;
-            right: -95px;
-            top: -130px;
-            border-radius: 50%;
-            background: rgba(139, 92, 246, .2);
-        }
-
-        .logo-frame {
-            position: relative;
-            z-index: 1;
-            display: grid;
-            place-items: center;
-            width: 174px;
-            height: 174px;
-            margin: 0 auto 18px;
-            padding: 10px;
-            border: 1px solid rgba(255, 255, 255, .18);
-            border-radius: 28px;
-            background: rgba(255, 255, 255, .96);
-            box-shadow: 0 16px 35px rgba(0, 0, 0, .25);
-        }
-
-        .event-logo { width: 100%; height: 100%; object-fit: contain; }
-        .fallback-logo { font-size: 4rem; color: var(--purple-light); }
         .eyebrow { margin-bottom: 8px; color: var(--cyan); font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-        .hero-card h1 { position: relative; z-index: 1; margin: 0; font-size: clamp(2rem, 5vw, 3rem); font-weight: 850; letter-spacing: -.035em; }
+        .hero-card h1 { position: relative; z-index: 1; margin: 0; font-size: clamp(1.85rem, 4.5vw, 2.5rem); font-weight: 850; letter-spacing: -.035em; }
         .hero-card .subtitle { position: relative; z-index: 1; margin: 10px 0 18px; color: var(--muted); font-size: 1.08rem; }
 
         .guest-count {
@@ -181,8 +139,7 @@
 
         @@media (max-width: 576px) {
             .share-page { width: min(100% - 20px, 980px); padding-top: 16px; }
-            .hero-card { padding: 25px 16px 23px; border-radius: 22px; }
-            .logo-frame { width: 140px; height: 140px; border-radius: 22px; }
+            .hero-card { padding: 23px 16px 21px; border-radius: 22px; }
             .hero-card h1 { font-size: 1.85rem; }
             .hero-card .subtitle { font-size: .98rem; }
             .guide-card { grid-template-columns: 1fr; padding: 19px; }
@@ -197,14 +154,6 @@
 <body>
     <main class="share-page">
         <section class="hero-card">
-            @if (!string.IsNullOrWhiteSpace(logoUrl))
-            {
-                <div class="logo-frame"><img src="@logoUrl" alt="@eventName logo" class="event-logo"></div>
-            }
-            else
-            {
-                <div class="logo-frame"><i class="fas fa-paper-plane fallback-logo"></i></div>
-            }
             <div class="eyebrow">Guest Invitations</div>
             <h1>Hi @Model.Name! <span aria-hidden="true">👋</span></h1>
             <p class="subtitle" dir="rtl">ابعت دعوات ضيوفك بسهولة من هنا</p>
