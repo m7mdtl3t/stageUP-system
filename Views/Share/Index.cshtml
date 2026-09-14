@@ -1,17 +1,14 @@
 @model VivuqeQRSystem.Models.Senior
 
 @{
-    Layout = null; // No layout - standalone public page
+    Layout = null;
     var eventDate = Model.Event?.TicketDateDisplay ?? Model.Event?.Date.ToString("dd MMM yyyy") ?? "Date TBD";
     var eventLocation = Model.Event?.TicketLocationDisplay ?? Model.Event?.Location ?? "Location TBD";
     var eventName = Model.Event?.TicketTitle ?? Model.Event?.Name ?? "Event Name";
     var eventTime = Model.Event?.TicketTimeDisplay ?? "6:00 PM (Doors close 9:00 PM)";
     var welcomeMsg = Model.Event?.TicketWelcomeMessage ?? "You’re exclusively invited to the";
-
-    // Branding Vars
-    var primaryColor = Model.Event?.PrimaryColor ?? "#8B5CF6";
-    var secondaryColor = Model.Event?.SecondaryColor ?? "#0dcaf0";
     var logoUrl = Model.Event?.LogoPath;
+    var guestCount = Model.Guests.Count;
 }
 
 <!DOCTYPE html>
@@ -19,143 +16,267 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#12102b">
     <title>Share Invitations - @Model.Name</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
         :root {
-            --vivuqe-primary: @primaryColor;
-            --vivuqe-secondary: @secondaryColor;
-            --vivuqe-dark: #1a1a2e;
-            --vivuqe-darker: #0f0f1a;
+            --page-bg: #090817;
+            --surface: rgba(25, 22, 55, .88);
+            --border: rgba(255, 255, 255, .11);
+            --text: #f8f7ff;
+            --muted: #b8b4cd;
+            --purple: #8b5cf6;
+            --purple-light: #b794ff;
+            --cyan: #40d9ed;
+            --green: #25d366;
         }
+
+        * { box-sizing: border-box; }
         body {
-            background: linear-gradient(135deg, var(--vivuqe-darker) 0%, var(--vivuqe-dark) 100%);
             min-height: 100vh;
-            color: white;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            color: var(--text);
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            background:
+                radial-gradient(circle at 15% 5%, rgba(139, 92, 246, .22), transparent 32rem),
+                radial-gradient(circle at 88% 30%, rgba(64, 217, 237, .12), transparent 28rem),
+                linear-gradient(145deg, #090817 0%, #111028 50%, #0c0b1d 100%);
         }
-        .card {
-            background: rgba(255,255,255,0.05);
-            border: 1px solid var(--vivuqe-primary); /* Uses var */
+
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background-image: linear-gradient(rgba(255,255,255,.018) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px);
+            background-size: 36px 36px;
+            mask-image: linear-gradient(to bottom, black, transparent 80%);
+        }
+
+        .share-page { position: relative; width: min(100% - 28px, 980px); margin-inline: auto; padding: 38px 0 24px; }
+        .hero-card, .guide-card, .guests-card { border: 1px solid var(--border); box-shadow: 0 24px 70px rgba(0, 0, 0, .28); backdrop-filter: blur(14px); }
+
+        .hero-card {
+            position: relative;
+            overflow: hidden;
+            padding: 34px 24px 30px;
+            text-align: center;
+            border-radius: 28px;
+            background: linear-gradient(145deg, rgba(37, 31, 83, .94), rgba(20, 18, 48, .94));
+        }
+
+        .hero-card::after {
+            content: "";
+            position: absolute;
+            width: 260px;
+            height: 260px;
+            right: -95px;
+            top: -130px;
+            border-radius: 50%;
+            background: rgba(139, 92, 246, .2);
+        }
+
+        .logo-frame {
+            position: relative;
+            z-index: 1;
+            display: grid;
+            place-items: center;
+            width: 174px;
+            height: 174px;
+            margin: 0 auto 18px;
+            padding: 10px;
+            border: 1px solid rgba(255, 255, 255, .18);
+            border-radius: 28px;
+            background: rgba(255, 255, 255, .96);
+            box-shadow: 0 16px 35px rgba(0, 0, 0, .25);
+        }
+
+        .event-logo { width: 100%; height: 100%; object-fit: contain; }
+        .fallback-logo { font-size: 4rem; color: var(--purple-light); }
+        .eyebrow { margin-bottom: 8px; color: var(--cyan); font-size: .78rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+        .hero-card h1 { position: relative; z-index: 1; margin: 0; font-size: clamp(2rem, 5vw, 3rem); font-weight: 850; letter-spacing: -.035em; }
+        .hero-card .subtitle { position: relative; z-index: 1; margin: 10px 0 18px; color: var(--muted); font-size: 1.08rem; }
+
+        .guest-count {
+            position: relative;
+            z-index: 1;
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            padding: 9px 15px;
+            color: #fff;
+            border: 1px solid rgba(183, 148, 255, .35);
+            border-radius: 999px;
+            background: linear-gradient(135deg, rgba(139, 92, 246, .38), rgba(64, 217, 237, .16));
+            font-weight: 750;
+        }
+
+        .guide-card {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 16px;
+            margin-top: 18px;
+            padding: 22px 24px;
+            border-radius: 20px;
+            background: linear-gradient(135deg, rgba(9, 75, 91, .48), rgba(25, 22, 55, .88));
+        }
+
+        .guide-icon { display: grid; place-items: center; width: 44px; height: 44px; color: #07141a; border-radius: 13px; background: var(--cyan); font-size: 1.1rem; }
+        .guide-content { direction: rtl; text-align: right; }
+        .guide-content h2 { margin: 0 0 10px; color: #fff; font-size: 1.08rem; font-weight: 800; }
+        .guide-content ol { margin: 0; padding-right: 1.25rem; color: #d7d4e6; line-height: 1.9; }
+        .guide-content strong { color: #71f0d6; }
+
+        .guests-card { overflow: hidden; margin-top: 18px; border-radius: 22px; background: var(--surface); }
+        .guests-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 19px 22px; border-bottom: 1px solid var(--border); background: rgba(255, 255, 255, .035); }
+        .guests-title { display: flex; align-items: center; gap: 11px; margin: 0; color: #fff; font-size: 1.2rem; font-weight: 800; }
+        .guests-title i { color: var(--purple-light); }
+        .list-count { color: var(--muted); font-size: .84rem; }
+        .guest-list { display: grid; gap: 10px; padding: 14px; }
+
+        .guest-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 18px;
+            padding: 15px 16px;
+            border: 1px solid rgba(255, 255, 255, .09);
             border-radius: 16px;
+            background: rgba(255, 255, 255, .045);
+            transition: transform .2s ease, border-color .2s ease, background .2s ease;
         }
-        .card-header {
-            background: var(--vivuqe-primary);
-            opacity: 0.2;
-            border-bottom: 1px solid var(--vivuqe-primary);
+
+        .guest-row:hover { transform: translateY(-1px); border-color: rgba(183, 148, 255, .34); background: rgba(255, 255, 255, .065); }
+        .guest-info { display: flex; align-items: center; min-width: 0; gap: 13px; }
+        .guest-avatar { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; color: #fff; border-radius: 13px; background: linear-gradient(145deg, var(--purple), #6d4ad8); box-shadow: 0 8px 20px rgba(109, 74, 216, .25); }
+        .guest-details { min-width: 0; }
+        .guest-name { overflow: hidden; margin: 0 0 3px; color: #fff; font-size: 1rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+        .guest-phone { color: var(--muted); font-size: .88rem; direction: ltr; }
+
+        .whatsapp-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-width: 132px;
+            padding: 11px 17px;
+            color: #07170e;
+            border: 0;
+            border-radius: 12px;
+            background: var(--green);
+            box-shadow: 0 10px 24px rgba(37, 211, 102, .2);
+            font-weight: 800;
+            transition: transform .18s ease, filter .18s ease;
         }
-        /* ... existing styles ... */
-        .header-icon {
-            font-size: 3rem;
-            color: var(--vivuqe-primary);
+
+        .whatsapp-btn:hover { color: #07170e; filter: brightness(1.06); transform: translateY(-1px); }
+        .whatsapp-btn:focus-visible { outline: 3px solid rgba(37, 211, 102, .3); outline-offset: 3px; }
+        .empty-state { padding: 55px 20px; text-align: center; color: var(--muted); }
+        .empty-state i { display: block; margin-bottom: 12px; color: var(--purple-light); font-size: 2.6rem; }
+        .page-footer { margin-top: 20px; padding: 18px 10px 0; text-align: center; color: #7f7a99; font-size: .82rem; }
+        .page-footer strong { color: #c7c3d8; }
+        .page-footer .stageup { color: var(--purple-light); }
+
+        @@media (max-width: 576px) {
+            .share-page { width: min(100% - 20px, 980px); padding-top: 16px; }
+            .hero-card { padding: 25px 16px 23px; border-radius: 22px; }
+            .logo-frame { width: 140px; height: 140px; border-radius: 22px; }
+            .hero-card h1 { font-size: 1.85rem; }
+            .hero-card .subtitle { font-size: .98rem; }
+            .guide-card { grid-template-columns: 1fr; padding: 19px; }
+            .guide-icon { margin-left: auto; }
+            .guests-header { padding: 17px; }
+            .guest-list { padding: 10px; }
+            .guest-row { grid-template-columns: 1fr; gap: 13px; padding: 14px; }
+            .whatsapp-btn { width: 100%; }
         }
     </style>
 </head>
 <body>
-    <div class="container py-4">
-        <div class="row justify-content-center">
-            <div class="col-12 col-lg-8">
-                <!-- Header -->
-                <div class="text-center mb-4">
-                    @if (!string.IsNullOrEmpty(logoUrl))
-                    {
-                         <img src="@logoUrl" alt="Event Logo" class="mb-3 rounded img-fluid" style="max-height: 120px;">
-                    }
-                    else
-                    {
-                        <i class="fas fa-share-alt header-icon mb-3"></i>
-                    }
-                    <h2>Hi @Model.Name! 👋</h2>
-                    <p class="text-white-50">ابعت الانفيتيشن لجيستك من هنا</p>
-                    <span class="badge bg-primary fs-6" style="background-color: var(--vivuqe-primary) !important;">
-                        <i class="fas fa-users me-1"></i>@Model.Guests.Count Guest
-                    </span>
-                </div>
+    <main class="share-page">
+        <section class="hero-card">
+            @if (!string.IsNullOrWhiteSpace(logoUrl))
+            {
+                <div class="logo-frame"><img src="@logoUrl" alt="@eventName logo" class="event-logo"></div>
+            }
+            else
+            {
+                <div class="logo-frame"><i class="fas fa-paper-plane fallback-logo"></i></div>
+            }
+            <div class="eyebrow">Guest Invitations</div>
+            <h1>Hi @Model.Name! <span aria-hidden="true">👋</span></h1>
+            <p class="subtitle" dir="rtl">ابعت دعوات ضيوفك بسهولة من هنا</p>
+            <span class="guest-count"><i class="fas fa-users"></i>@guestCount @(guestCount == 1 ? "Guest" : "Guests")</span>
+        </section>
 
-                <!-- Instructions -->
-                <div class="alert alert-info mb-4" style="background: rgba(13,202,240,0.1); border-color: rgba(13,202,240,0.3);">
-                    <h6><i class="fas fa-info-circle me-2"></i>إزاي تبعت الانفيتيشن:</h6>
-                    <ol class="mb-0 ps-3">
-                        <li>دوس على <strong>WhatsApp</strong> جنب كل جيست</li>
-                        <li>هيفتح الواتساب برسالة جاهزة</li>
-                        <li>دوس <strong>Send</strong> وخلاص!</li>
-                    </ol>
-                </div>
-
-                <!-- Guitar/Music Icon List or similar? No, guest list -->
-                <div class="card">
-                    <div class="card-header" style="background: rgba(255, 255, 255, 0.1);">
-                        <h5 class="mb-0" style="color: white; font-weight: 700;"><i class="fas fa-list me-2" style="color: var(--vivuqe-secondary);"></i>Guests</h5>
-                    </div>
-                    <div class="card-body p-0">
-                        <div class="list-group list-group-flush">
-                            @foreach (var guest in Model.Guests)
-                            {
-                                var guestPhone = guest.PhoneNumber?.Replace(" ", "").Replace("-", "").Replace("+", "") ?? "";
-                                if (guestPhone.StartsWith("0"))
-                                {
-                                    guestPhone = "2" + guestPhone;
-                                }
-                                
-                            <div class="list-group-item d-flex justify-content-between align-items-center flex-wrap gap-2 py-3" style="background: rgba(255,255,255,0.05); border: 1px solid var(--vivuqe-primary); border-radius: 12px; margin-bottom: 8px;">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span style="background: var(--vivuqe-primary); padding: 8px 16px; border-radius: 10px; font-weight: 700; color: white; font-size: 1rem;">
-                                            <i class="fas fa-user me-2"></i>@guest.Name
-                                        </span>
-                                        @if (!string.IsNullOrEmpty(guest.PhoneNumber))
-                                        {
-                                            <span style="background: #1e1e3f; padding: 6px 12px; border-radius: 8px; color: #a5b4fc; font-size: 0.85rem;">@guest.PhoneNumber</span>
-                                        }
-                                    </div>
-                                    <button class="btn btn-whatsapp whatsapp-btn" 
-                                            data-name="@guest.Name" 
-                                            data-phone="@guestPhone"
-                                            data-ticket-token="@guest.TicketToken"
-                                            style="padding: 10px 20px; border-radius: 10px; font-weight: 600;">
-                                        <i class="fab fa-whatsapp me-1"></i>WhatsApp
-                                    </button>
-                                </div>
-                            }
-                        </div>
-                    </div>
-                </div>
-
-                @if (!Model.Guests.Any())
-                {
-                    <div class="text-center py-5">
-                        <i class="fas fa-users-slash fa-4x text-white-50 mb-3"></i>
-                        <h5 class="text-white-50">مفيش جيستات !</h5>
-                    </div>
-                }
-
-                <!-- Footer -->
-                <div class="text-center mt-4 py-3" style="border-top: 1px solid rgba(139,92,246,0.2);">
-                    <div class="mb-1">
-                        <small style="color: #a5b4fc;">© 2025 Developed by <strong style="color: white;">Muhamed Talaat</strong></small>
-                    </div>
-                    <div>
-                        <small style="color: #6b7280;">Powered by <strong style="color: var(--vivuqe-primary);">StageUP</strong> 💙</small>
-                    </div>
-                </div>
+        <section class="guide-card" aria-labelledby="guideTitle">
+            <div class="guide-icon"><i class="fas fa-circle-info"></i></div>
+            <div class="guide-content">
+                <h2 id="guideTitle">إزاي تبعت الدعوة؟</h2>
+                <ol>
+                    <li>اضغط على زر <strong>WhatsApp</strong> بجانب اسم الضيف.</li>
+                    <li>هيفتح واتساب برسالة الدعوة واللينك جاهزين.</li>
+                    <li>راجع الرسالة واضغط <strong>Send</strong>.</li>
+                </ol>
             </div>
-        </div>
-    </div>
+        </section>
+
+        <section class="guests-card" aria-labelledby="guestsTitle">
+            <header class="guests-header">
+                <h2 class="guests-title" id="guestsTitle"><i class="fas fa-user-group"></i>Guests</h2>
+                <span class="list-count">@guestCount total</span>
+            </header>
+
+            @if (Model.Guests.Any())
+            {
+                <div class="guest-list">
+                    @foreach (var guest in Model.Guests)
+                    {
+                        var guestPhone = guest.PhoneNumber?.Replace(" ", "").Replace("-", "").Replace("+", "") ?? "";
+                        if (guestPhone.StartsWith("0")) { guestPhone = "2" + guestPhone; }
+
+                        <article class="guest-row">
+                            <div class="guest-info">
+                                <span class="guest-avatar"><i class="fas fa-user"></i></span>
+                                <div class="guest-details">
+                                    <h3 class="guest-name">@guest.Name</h3>
+                                    @if (!string.IsNullOrWhiteSpace(guest.PhoneNumber))
+                                    {
+                                        <span class="guest-phone">@guest.PhoneNumber</span>
+                                    }
+                                </div>
+                            </div>
+                            <button type="button" class="whatsapp-btn" data-name="@guest.Name" data-phone="@guestPhone" data-ticket-token="@guest.TicketToken">
+                                <i class="fab fa-whatsapp"></i>WhatsApp
+                            </button>
+                        </article>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="empty-state"><i class="fas fa-users-slash"></i><strong>مفيش ضيوف مضافين حاليًا</strong></div>
+            }
+        </section>
+
+        <footer class="page-footer">
+            <div>© @DateTime.Now.Year Developed by <strong>Muhamed Talaat</strong></div>
+            <div>Powered by <strong class="stageup">StageUP</strong> 💙</div>
+        </footer>
+    </main>
 
     <script>
         const eventName = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventName));
-        // Date formatting for message (maybe more readable than dd-MM-yyyy)
         const eventDateRaw = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventDate));
         const eventLocation = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventLocation));
         const eventTime = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventTime));
         const welcomeMsg = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(welcomeMsg));
-        // Base URL for ticket links
         const baseUrl = window.location.origin;
 
         function buildMessage(guestName, ticketToken) {
-            // Personalized Ticket Link
             const ticketLink = `${baseUrl}/Ticket/${ticketToken}`;
-
             return `Hi ${guestName}! ✨
 ${welcomeMsg} ${eventName}
 
@@ -170,19 +291,12 @@ See you there. 💙`;
         }
 
         document.querySelectorAll('.whatsapp-btn').forEach(btn => {
-            btn.addEventListener('click', function() {
-                const name = this.getAttribute('data-name');
-                const phone = this.getAttribute('data-phone');
-                const ticketToken = this.getAttribute('data-ticket-token');
-                
-                const message = buildMessage(name, ticketToken);
-                const encodedMessage = encodeURIComponent(message);
-                
-                let whatsappUrl = phone 
-                    ? `https://wa.me/${phone}?text=${encodedMessage}`
+            btn.addEventListener('click', function () {
+                const encodedMessage = encodeURIComponent(buildMessage(this.dataset.name, this.dataset.ticketToken));
+                const whatsappUrl = this.dataset.phone
+                    ? `https://wa.me/${this.dataset.phone}?text=${encodedMessage}`
                     : `https://wa.me/?text=${encodedMessage}`;
-                
-                window.open(whatsappUrl, '_blank');
+                window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
             });
         });
     </script>
