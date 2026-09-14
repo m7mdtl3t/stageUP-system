@@ -647,7 +647,9 @@ namespace VivuqeQRSystem.Controllers
             if (file.Length <= 0 || file.Length > maxBytes || !allowedExtensions.Contains(extension))
                 return null;
 
-            var uploadsFolder = Path.Combine(_environment.WebRootPath, "images", "events");
+            var uploadsFolder = _environment.IsDevelopment()
+                ? Path.Combine(_environment.WebRootPath, "images", "events")
+                : Path.Combine("/data", "uploads", "events");
             Directory.CreateDirectory(uploadsFolder);
             var generatedName = $"{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
             var filePath = Path.Combine(uploadsFolder, generatedName);

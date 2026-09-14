@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authentication;
 using System.Security.Claims;
 using VivuqeQRSystem.Authorization;
+using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -187,6 +188,19 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 app.UseStaticFiles();
+
+// Event logos are uploaded at runtime. In production they must live on the
+// persistent Fly volume so they survive restarts and new deployments.
+if (!app.Environment.IsDevelopment())
+{
+    var eventLogosPath = "/data/uploads/events";
+    Directory.CreateDirectory(eventLogosPath);
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(eventLogosPath),
+        RequestPath = "/images/events"
+    });
+}
 
 app.UseRouting();
 
