@@ -42,7 +42,7 @@
         }
 
         .share-page { position: relative; width: min(100% - 28px, 920px); margin-inline: auto; padding: 24px 0 20px; }
-        .hero-card, .guide-card, .guests-card { border: 1px solid var(--border); box-shadow: 0 14px 38px rgba(0, 0, 0, .2); }
+        .hero-card, .guide-card, .copy-all-card, .guests-card { border: 1px solid var(--border); box-shadow: 0 14px 38px rgba(0, 0, 0, .2); }
 
         .hero-card {
             position: relative;
@@ -86,6 +86,35 @@
         .guide-content h2 { margin: 0 0 10px; color: #fff; font-size: 1.08rem; font-weight: 800; }
         .guide-content ol { margin: 0; padding-right: 1.25rem; color: #d7d4e6; line-height: 1.9; }
         .guide-content strong { color: #71f0d6; }
+
+        .copy-all-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 18px;
+            margin-top: 18px;
+            padding: 18px 20px;
+            border-radius: 18px;
+            background: linear-gradient(135deg, rgba(50, 42, 105, .92), rgba(27, 23, 62, .92));
+        }
+        .copy-all-text h2 { margin: 0 0 4px; color: #fff; font-size: 1.05rem; font-weight: 800; }
+        .copy-all-text p { margin: 0; color: var(--muted); font-size: .84rem; }
+        .copy-all-action { flex: 0 0 auto; text-align: center; }
+        .copy-all-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            padding: 11px 17px;
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, .16);
+            border-radius: 12px;
+            background: linear-gradient(135deg, var(--purple), #6d4ad8);
+            font-weight: 800;
+            transition: transform .18s ease, filter .18s ease;
+        }
+        .copy-all-btn:hover { color: #fff; filter: brightness(1.08); transform: translateY(-1px); }
+        .copy-all-status { display: block; min-height: 1rem; margin-top: 5px; color: #71f0d6; font-size: .72rem; }
 
         .guests-card { overflow: hidden; margin-top: 18px; border-radius: 22px; background: var(--surface); }
         .guests-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 19px 22px; border-bottom: 1px solid var(--border); background: rgba(255, 255, 255, .035); }
@@ -144,6 +173,8 @@
             .hero-card .subtitle { font-size: .98rem; }
             .guide-card { grid-template-columns: 1fr; padding: 19px; }
             .guide-icon { margin-left: auto; }
+            .copy-all-card { align-items: stretch; flex-direction: column; }
+            .copy-all-btn { width: 100%; }
             .guests-header { padding: 17px; }
             .guest-list { padding: 10px; }
             .guest-row { grid-template-columns: 1fr; gap: 13px; padding: 14px; }
@@ -163,14 +194,30 @@
         <section class="guide-card" aria-labelledby="guideTitle">
             <div class="guide-icon"><i class="fas fa-circle-info"></i></div>
             <div class="guide-content">
-                <h2 id="guideTitle">إزاي تبعت الدعوة؟</h2>
+                <h2 id="guideTitle">إزاي تبعت الدعوات؟</h2>
                 <ol>
-                    <li>اضغط على زر <strong>WhatsApp</strong> بجانب اسم الضيف.</li>
-                    <li>هيفتح واتساب برسالة الدعوة واللينك جاهزين.</li>
-                    <li>راجع الرسالة واضغط <strong>Send</strong>.</li>
+                    <li>للجروب: اضغط <strong>Copy All</strong> وانسخ كل الأسماء واللينكات.</li>
+                    <li>الصق الرسالة مرة واحدة داخل جروب واتساب.</li>
+                    <li>للإرسال الفردي: استخدم زر <strong>WhatsApp</strong> بجانب الضيف.</li>
                 </ol>
             </div>
         </section>
+
+        @if (Model.Guests.Any())
+        {
+            <section class="copy-all-card" aria-labelledby="copyAllTitle">
+                <div class="copy-all-text">
+                    <h2 id="copyAllTitle"><i class="fas fa-copy me-2"></i>Copy All Invitations</h2>
+                    <p>Copy every guest name and personal ticket link, then paste the message once in your WhatsApp group.</p>
+                </div>
+                <div class="copy-all-action">
+                    <button type="button" id="copyAllBtn" class="copy-all-btn">
+                        <i class="fas fa-copy"></i><span>Copy All</span>
+                    </button>
+                    <span id="copyAllStatus" class="copy-all-status" role="status"></span>
+                </div>
+            </section>
+        }
 
         <section class="guests-card" aria-labelledby="guestsTitle">
             <header class="guests-header">
@@ -222,6 +269,7 @@
         const eventLocation = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventLocation));
         const eventTime = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(eventTime));
         const welcomeMsg = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(welcomeMsg));
+        const guestInvitations = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Guests.Select(guest => new { name = guest.Name, token = guest.TicketToken })));
         const baseUrl = window.location.origin;
 
         function buildMessage(guestName, ticketToken) {
@@ -237,6 +285,62 @@ Open your personalized invitation & location details:
 👉 ${ticketLink}
 
 See you there. 💙`;
+        }
+
+        function buildAllInvitationsMessage() {
+            const invitations = guestInvitations.map((guest, index) =>
+                `${index + 1}. ${guest.name}\n${baseUrl}/Ticket/${guest.token}`
+            ).join('\n\n');
+
+            return `🎟️ ${eventName} - Personal Invitations
+
+Hi everyone! 👋
+Please open the personal invitation link next to your name:
+
+${invitations}
+
+📅 ${eventDateRaw}
+⏰ ${eventTime}
+📍 ${eventLocation}
+
+Each invitation is personal. Please use only the link beside your name. 💙`;
+        }
+
+        async function copyText(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+                return;
+            }
+
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.opacity = '0';
+            document.body.appendChild(textArea);
+            textArea.select();
+            const copied = document.execCommand('copy');
+            textArea.remove();
+            if (!copied) throw new Error('Copy failed');
+        }
+
+        const copyAllBtn = document.getElementById('copyAllBtn');
+        if (copyAllBtn) {
+            copyAllBtn.addEventListener('click', async function () {
+                const status = document.getElementById('copyAllStatus');
+                try {
+                    await copyText(buildAllInvitationsMessage());
+                    this.querySelector('span').textContent = 'Copied!';
+                    this.querySelector('i').className = 'fas fa-check';
+                    status.textContent = `${guestInvitations.length} invitation(s) copied`;
+                    setTimeout(() => {
+                        this.querySelector('span').textContent = 'Copy All';
+                        this.querySelector('i').className = 'fas fa-copy';
+                        status.textContent = '';
+                    }, 3000);
+                } catch {
+                    status.textContent = 'Could not copy. Please try again.';
+                }
+            });
         }
 
         document.querySelectorAll('.whatsapp-btn').forEach(btn => {
