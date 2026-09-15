@@ -47,13 +47,22 @@
                         
                         <!-- Option 2: Advanced Excel -->
                         <div class="col-md-6 ps-md-4">
-                            <h6 class="text-primary"><i class="fas fa-database me-1"></i>Advanced (Excel)</h6>
-                            <p class="small text-white-50 mb-2">For importing complex data with linked guests.</p>
-                            <ul class="small mb-0 ps-3">
+                            <h6 class="text-primary"><i class="fas fa-database me-1"></i>Advanced (Mixed Excel)</h6>
+                            <p class="small text-white-50 mb-2">Add new seniors and add guests to existing seniors in one file.</p>
+                            <ul class="small mb-2 ps-3">
                                 <li>File type: <code>.xlsx</code></li>
-                                <li><strong>Sheet 1:</strong> Seniors (ID, Name, Phone)</li>
-                                <li><strong>Sheet 2:</strong> Guests (ID, Name, Phone, SeniorID)</li>
+                                <li><strong>New senior:</strong> use <code>NEW-1</code> in both sheets.</li>
+                                <li><strong>Existing senior:</strong> use <code>EXISTING-1303</code> in Guests only.</li>
+                                <li>Guests can share the same phone number when needed.</li>
                             </ul>
+                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                <a href="~/templates/StageUP-Mixed-Import-Template.xlsx" download class="btn btn-sm btn-outline-light">
+                                    <i class="fas fa-download me-1"></i>Download Excel Template
+                                </a>
+                                <a href="@Url.Action("DownloadCurrentSeniors", new { eventId = ViewBag.EventId })" class="btn btn-sm btn-outline-info">
+                                    <i class="fas fa-address-book me-1"></i>Download Current Seniors
+                                </a>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -62,9 +71,9 @@
                     <input type="hidden" name="eventId" value="@ViewBag.EventId" />
                     
                     <div class="mb-4">
-                        <label class="form-label fw-bold">Select Excel File</label>
-                        <input type="file" name="file" class="form-control" accept=".xlsx, .xls" required />
-                        <div class="form-text text-white-50">Allowed file types: .xlsx, .xls</div>
+                        <label class="form-label fw-bold">Select Import File</label>
+                        <input type="file" name="file" class="form-control" accept=".xlsx, .xls, .csv" required />
+                        <div class="form-text text-white-50">Allowed file types: .xlsx, .xls, .csv</div>
                     </div>
 
                     <div class="d-grid gap-2">

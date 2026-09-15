@@ -9,6 +9,7 @@ using VivuqeQRSystem.Data;
 using VivuqeQRSystem.Models;
 using System.Text;
 using System.IO;
+using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using ExcelDataReader;
@@ -471,6 +472,36 @@ namespace VivuqeQRSystem.Controllers
             return File(bytes, "text/csv", "Seniors_Template.csv");
         }
 
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> DownloadCurrentSeniors(int eventId)
+        {
+            var evt = await _context.Events.AsNoTracking().FirstOrDefaultAsync(e => e.EventId == eventId);
+            if (evt == null) return NotFound();
+
+            var seniors = await _context.Seniors
+                .AsNoTracking()
+                .Where(s => s.EventId == eventId)
+                .OrderBy(s => s.SeniorId)
+                .Select(s => new { s.SeniorId, s.Name, s.PhoneNumber })
+                .ToListAsync();
+
+            var csv = new StringBuilder();
+            csv.AppendLine("System_Senior_ID,Senior_Name,Senior_Phone,Import_Reference");
+            foreach (var senior in seniors)
+            {
+                csv.AppendLine(string.Join(",",
+                    CsvCell(senior.SeniorId.ToString(CultureInfo.InvariantCulture)),
+                    CsvCell(senior.Name),
+                    CsvCell(senior.PhoneNumber),
+                    CsvCell($"EXISTING-{senior.SeniorId}")));
+            }
+
+            var content = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
+            var safeEventName = string.Concat(evt.Name.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_'));
+            if (string.IsNullOrWhiteSpace(safeEventName)) safeEventName = $"Event-{eventId}";
+            return File(content, "text/csv; charset=utf-8", $"{safeEventName}-Current-Seniors.csv");
+        }
+
         [HttpPost]
         [Authorize(Roles = "Admin")]
         [ValidateAntiForgeryToken]
@@ -536,82 +567,100 @@ namespace VivuqeQRSystem.Controllers
                 {
                     using var stream = file.OpenReadStream();
                     using var reader = ExcelDataReader.ExcelReaderFactory.CreateReader(stream);
-                var result = reader.AsDataSet();
+                    var result = reader.AsDataSet();
 
-                if (result.Tables.Count < 2)
-                {
-                    ModelState.AddModelError("", "Excel file must have at least 2 sheets (Seniors, Guests).");
-                    return Import(eventId);
-                }
-
-                var seniorsTable = result.Tables[0];
-                var guestsTable = result.Tables[1];
-
-                // Dictionary to map Excel Senior_ID to Created Senior Entity
-                var seniorMap = new Dictionary<string, Senior>();
-
-                // 1. Process Seniors (Sheet 1)
-                // Expected columns: Senior_ID (0), Senior_Name (1), Senior_Phone (2)
-                for (int i = 1; i < seniorsTable.Rows.Count; i++) // Start at 1 to skip header
-                {
-                    var row = seniorsTable.Rows[i];
-                    var excelId = row[0]?.ToString()?.Trim();
-                    var name = row[1]?.ToString()?.Trim();
-                    var phone = row[2]?.ToString()?.Trim(); // User said 3rd column is phone
-
-                    if (string.IsNullOrEmpty(excelId) || string.IsNullOrEmpty(name)) continue;
-
-                    var senior = new Senior
+                    if (result.Tables.Count < 2)
                     {
-                        Name = name,
-                        PhoneNumber = formatPhone(phone),
-                        EventId = eventId,
-                        NumberOfGuests = 0 // Will count later
-                    };
+                        ModelState.AddModelError("", "Excel file must have at least 2 sheets (Seniors, Guests).");
+                        return Import(eventId);
+                    }
 
-                    _context.Seniors.Add(senior);
-                    await _context.SaveChangesAsync(); // Save to get the DB ID
+                    var seniorsTable = result.Tables[0];
+                    var guestsTable = result.Tables[1];
+                    var newSeniorMap = new Dictionary<string, Senior>(StringComparer.OrdinalIgnoreCase);
+                    var existingSeniors = await _context.Seniors
+                        .Where(s => s.EventId == eventId)
+                        .ToDictionaryAsync(s => s.SeniorId);
 
-                    if (!seniorMap.ContainsKey(excelId))
+                    await using var transaction = await _context.Database.BeginTransactionAsync();
+
+                    // Sheet 1 contains new seniors only. Recommended references: NEW-1, NEW-2, ...
+                    for (int i = 1; i < seniorsTable.Rows.Count; i++)
                     {
-                        seniorMap.Add(excelId, senior);
+                        var row = seniorsTable.Rows[i];
+                        var importReference = CellText(row[0]);
+                        var name = CellText(row[1]);
+                        var phone = formatPhone(CellText(row[2]));
+
+                        if (string.IsNullOrEmpty(importReference) || string.IsNullOrEmpty(name)) continue;
+
+                        if (importReference.StartsWith("EXISTING-", StringComparison.OrdinalIgnoreCase))
+                        {
+                            errors.Add($"Senior row {i + 1}: use EXISTING references in the Guests sheet only.");
+                            continue;
+                        }
+
+                        if (newSeniorMap.ContainsKey(importReference))
+                        {
+                            errors.Add($"Senior row {i + 1}: duplicate reference {importReference}.");
+                            continue;
+                        }
+
+                        var senior = new Senior
+                        {
+                            Name = name,
+                            PhoneNumber = phone,
+                            EventId = eventId,
+                            NumberOfGuests = 0
+                        };
+
+                        newSeniorMap.Add(importReference, senior);
+                        _context.Seniors.Add(senior);
                         seniorsCount++;
                     }
-                }
 
-                // 2. Process Guests (Sheet 2)
-                // Expected columns: Guest_ID (0), Guest_Name (1), Guest_Phone (2), Senior_ID (3)
-                for (int i = 1; i < guestsTable.Rows.Count; i++) // Start at 1 to skip header
-                {
-                    var row = guestsTable.Rows[i];
-                    var guestName = row[1]?.ToString()?.Trim();
-                    var guestPhone = row[2]?.ToString()?.Trim();
-                    var seniorRefId = row[3]?.ToString()?.Trim();
+                    // Generate database IDs for new seniors before linking their guests.
+                    await _context.SaveChangesAsync();
 
-                    if (string.IsNullOrEmpty(guestName) || string.IsNullOrEmpty(seniorRefId)) continue;
-
-                    if (seniorMap.TryGetValue(seniorRefId, out var parentSenior))
+                    // Sheet 2 accepts NEW-x references and EXISTING-<real system ID> references.
+                    for (int i = 1; i < guestsTable.Rows.Count; i++)
                     {
-                        var guest = new Guest
+                        var row = guestsTable.Rows[i];
+                        var guestName = CellText(row[1]);
+                        var guestPhone = formatPhone(CellText(row[2]));
+                        var seniorReference = CellText(row[3]);
+
+                        if (string.IsNullOrEmpty(guestName) || string.IsNullOrEmpty(seniorReference)) continue;
+
+                        Senior? parentSenior = null;
+                        if (newSeniorMap.TryGetValue(seniorReference, out var newSenior))
+                        {
+                            parentSenior = newSenior;
+                        }
+                        else if (TryParseExistingSeniorReference(seniorReference, out var existingSeniorId))
+                        {
+                            existingSeniors.TryGetValue(existingSeniorId, out parentSenior);
+                        }
+
+                        if (parentSenior == null)
+                        {
+                            errors.Add($"Guest row {i + 1}: {guestName} has unknown senior reference {seniorReference}.");
+                            continue;
+                        }
+
+                        _context.Guests.Add(new Guest
                         {
                             Name = guestName,
-                            PhoneNumber = formatPhone(guestPhone),
+                            PhoneNumber = guestPhone,
                             SeniorId = parentSenior.SeniorId,
                             IsAttended = false
-                        };
-                        _context.Guests.Add(guest);
-                        
-                        // Increment senior's guest count
+                        });
                         parentSenior.NumberOfGuests++;
                         guestsCount++;
                     }
-                    else
-                    {
-                        errors.Add($"Guest {guestName} linked to unknown Senior ID {seniorRefId}");
-                    }
-                }
 
-                await _context.SaveChangesAsync(); // Save remaining changes in Excel logic if any (though loop saves often)
+                    await _context.SaveChangesAsync();
+                    await transaction.CommitAsync();
                 } // End Excel Mode Logic
 
                 await _auditService.LogAsync("Import", "Seniors/Guests", eventId.ToString(), $"Imported {seniorsCount} seniors and {guestsCount} guests into Event ID {eventId}");
@@ -633,9 +682,39 @@ namespace VivuqeQRSystem.Controllers
 
         private string? formatPhone(string? phone)
         {
-            if (string.IsNullOrEmpty(phone)) return null;
-            // Basic cleanup if needed, but keeping original formatting is safer for now
-            return phone;
+            if (string.IsNullOrWhiteSpace(phone)) return null;
+            var digits = new string(phone.Where(c => c >= '0' && c <= '9').ToArray());
+            if (digits.StartsWith("00", StringComparison.Ordinal)) digits = digits[2..];
+            if (digits.StartsWith("0", StringComparison.Ordinal)) digits = "2" + digits;
+            return string.IsNullOrEmpty(digits) ? null : digits;
+        }
+
+        private static string? CellText(object? value)
+        {
+            if (value == null || value == DBNull.Value) return null;
+            return value switch
+            {
+                double number when Math.Truncate(number) == number => number.ToString("0", CultureInfo.InvariantCulture),
+                float number when MathF.Truncate(number) == number => number.ToString("0", CultureInfo.InvariantCulture),
+                decimal number when decimal.Truncate(number) == number => number.ToString("0", CultureInfo.InvariantCulture),
+                _ => Convert.ToString(value, CultureInfo.InvariantCulture)?.Trim()
+            };
+        }
+
+        private static bool TryParseExistingSeniorReference(string reference, out int seniorId)
+        {
+            seniorId = 0;
+            const string prefix = "EXISTING-";
+            if (!reference.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+            return int.TryParse(reference[prefix.Length..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out seniorId)
+                && seniorId > 0;
+        }
+
+        private static string CsvCell(string? value)
+        {
+            value ??= string.Empty;
+            if (value.Length > 0 && "=+-@".Contains(value[0])) value = "'" + value;
+            return '"' + value.Replace("\"", "\"\"") + '"';
         }
 
         private async Task<string?> SaveLogoAsync(IFormFile file)
