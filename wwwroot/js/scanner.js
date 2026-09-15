@@ -95,6 +95,7 @@
         const isSuccess = result.status === "success";
         const errorTitles = {
             already_used: "التذكرة مستخدمة من قبل",
+            phone_already_used: "رقم الموبايل دخل قبل كده",
             wrong_event: "تذكرة فعالية أخرى",
             inactive: "تسجيل الدخول متوقف",
             offline: "لا يوجد اتصال",

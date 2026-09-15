@@ -10,6 +10,7 @@ using VivuqeQRSystem.Services;
 
 using Microsoft.AspNetCore.SignalR;
 using VivuqeQRSystem.Hubs;
+using VivuqeQRSystem.Helpers;
 
 namespace VivuqeQRSystem.Controllers
 {
@@ -19,13 +20,15 @@ namespace VivuqeQRSystem.Controllers
         private readonly ApplicationDbContext _context;
         private readonly IConfiguration _configuration;
         private readonly IAuditService _auditService;
+        private readonly IGuestCheckInService _checkInService;
         private readonly IHubContext<AttendanceHub> _hubContext;
 
-        public SeniorsController(ApplicationDbContext context, IConfiguration configuration, IAuditService auditService, IHubContext<AttendanceHub> hubContext)
+        public SeniorsController(ApplicationDbContext context, IConfiguration configuration, IAuditService auditService, IGuestCheckInService checkInService, IHubContext<AttendanceHub> hubContext)
         {
             _context = context;
             _configuration = configuration;
             _auditService = auditService;
+            _checkInService = checkInService;
             _hubContext = hubContext;
         }
 
@@ -181,15 +184,17 @@ namespace VivuqeQRSystem.Controllers
                 
             }
 
-            var markedAt = DateTime.UtcNow;
-            var affected = await _context.Guests
-                .Where(g => g.GuestId == guestId && !g.IsAttended)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(g => g.IsAttended, true)
-                    .SetProperty(g => g.AttendanceTime, markedAt));
-            if (affected == 0)
+            var eventIdForCheckIn = guest.Senior?.EventId ?? 0;
+            var checkIn = await _checkInService.TryCheckInAsync(guest, eventIdForCheckIn);
+            if (checkIn.Status == GuestCheckInStatus.TicketAlreadyUsed)
             {
                 TempData["Error"] = "This ticket has already been checked in.";
+                return RedirectToAction(nameof(Details), new { id = guest.SeniorId, highlightGuest = guestId });
+            }
+            if (checkIn.Status == GuestCheckInStatus.PhoneAlreadyUsed)
+            {
+                var previous = checkIn.ExistingPhoneCheckIn!;
+                TempData["Error"] = $"This phone number already entered as {previous.GuestName} under senior {previous.SeniorName}.";
                 return RedirectToAction(nameof(Details), new { id = guest.SeniorId, highlightGuest = guestId });
             }
             await _auditService.LogAsync("Mark", "Guest", guest.GuestId.ToString(), $"Marked attendance for guest '{guest.Name}' (Senior ID: {guest.SeniorId})");
@@ -235,9 +240,7 @@ namespace VivuqeQRSystem.Controllers
             if (guest == null) return NotFound();
             if (!await CanAccessEventAsync(guest.Senior?.EventId)) return Forbid();
 
-            guest.IsAttended = false;
-            guest.AttendanceTime = null;
-            await _context.SaveChangesAsync();
+            await _checkInService.UnmarkAsync(guest, guest.Senior?.EventId ?? 0);
             await _auditService.LogAsync("Unmark", "Guest", guest.GuestId.ToString(), $"Unmarked attendance for guest '{guest.Name}' (Senior ID: {guest.SeniorId})");
 
             // Real-time Update (Decrement Count)
@@ -293,7 +296,13 @@ namespace VivuqeQRSystem.Controllers
                 return RedirectToAction(nameof(Details), new { id = seniorId });
             }
 
-            _context.Guests.Add(new Guest { Name = name.Trim(), PhoneNumber = phoneNumber, SeniorId = seniorId });
+            _context.Guests.Add(new Guest
+            {
+                Name = name.Trim(),
+                PhoneNumber = phoneNumber,
+                NormalizedPhone = PhoneNumberNormalizer.NormalizeForCheckIn(phoneNumber),
+                SeniorId = seniorId
+            });
             await _context.SaveChangesAsync();
             await _auditService.LogAsync("Create", "Guest", "New", $"Added guest '{name}' to Senior ID {seniorId}");
             return RedirectToAction(nameof(Details), new { id = seniorId });
@@ -308,6 +317,9 @@ namespace VivuqeQRSystem.Controllers
             if (guest == null) return NotFound();
             var seniorId = guest.SeniorId;
             var guestName = guest.Name;
+            await _context.GuestPhoneCheckIns
+                .Where(c => c.GuestId == id)
+                .ExecuteDeleteAsync();
             _context.Guests.Remove(guest);
             await _context.SaveChangesAsync();
             await _auditService.LogAsync("Delete", "Guest", id.ToString(), $"Deleted guest '{guestName}' from Senior ID {seniorId}");
@@ -329,9 +341,36 @@ namespace VivuqeQRSystem.Controllers
                 return RedirectToAction(nameof(Details), new { id = seniorId });
             }
 
-            guest.Name = name.Trim();
+            var cleanName = name.Trim();
+            var normalizedPhone = PhoneNumberNormalizer.NormalizeForCheckIn(phoneNumber);
+            var attendanceClaim = guest.IsAttended
+                ? await _context.GuestPhoneCheckIns.FirstOrDefaultAsync(c => c.GuestId == guest.GuestId)
+                : null;
+
+            guest.Name = cleanName;
             guest.PhoneNumber = phoneNumber;
-            await _context.SaveChangesAsync();
+            guest.NormalizedPhone = normalizedPhone;
+            if (attendanceClaim != null)
+            {
+                if (normalizedPhone == null)
+                {
+                    _context.GuestPhoneCheckIns.Remove(attendanceClaim);
+                }
+                else
+                {
+                    attendanceClaim.GuestName = cleanName;
+                    attendanceClaim.NormalizedPhone = normalizedPhone;
+                }
+            }
+
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                TempData["GuestEditError"] = "This phone number has already entered this event. Unmark attendance before changing it.";
+            }
             return RedirectToAction(nameof(Details), new { id = seniorId });
         }
 

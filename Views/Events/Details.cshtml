@@ -42,6 +42,9 @@
             <a asp-action="Import" asp-route-eventId="@Model.EventId" class="btn btn-outline-info">
                 <i class="fas fa-file-import me-1"></i>Import
             </a>
+            <a asp-action="DuplicateGuestPhones" asp-route-id="@Model.EventId" class="btn btn-outline-warning">
+                <i class="fas fa-clone me-1"></i>Duplicate Phones (@(ViewBag.DuplicatePhoneCount ?? 0))
+            </a>
             <a class="btn btn-primary" asp-controller="Seniors" asp-action="Create" asp-route-eventId="@Model.EventId">
                 <i class="fas fa-plus me-1"></i>Add Senior
             </a>

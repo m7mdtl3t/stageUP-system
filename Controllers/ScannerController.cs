@@ -15,15 +15,18 @@ namespace VivuqeQRSystem.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly IAuditService _auditService;
+        private readonly IGuestCheckInService _checkInService;
         private readonly IHubContext<AttendanceHub> _hubContext;
 
         public ScannerController(
             ApplicationDbContext context,
             IAuditService auditService,
+            IGuestCheckInService checkInService,
             IHubContext<AttendanceHub> hubContext)
         {
             _context = context;
             _auditService = auditService;
+            _checkInService = checkInService;
             _hubContext = hubContext;
         }
 
@@ -117,28 +120,29 @@ namespace VivuqeQRSystem.Controllers
                     guest.Senior.Name,
                     guest.AttendanceTime));
 
-            var checkedInAt = DateTime.UtcNow;
-            var affected = await _context.Guests
-                .Where(g => g.GuestId == guest.GuestId && !g.IsAttended)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(g => g.IsAttended, true)
-                    .SetProperty(g => g.AttendanceTime, checkedInAt));
-
-            // Another phone may have scanned the same ticket at the same moment.
-            if (affected == 0)
+            var checkIn = await _checkInService.TryCheckInAsync(guest, eventId.Value);
+            if (checkIn.Status == GuestCheckInStatus.TicketAlreadyUsed)
             {
-                var firstCheckIn = await _context.Guests.AsNoTracking()
-                    .Where(g => g.GuestId == guest.GuestId)
-                    .Select(g => g.AttendanceTime)
-                    .SingleOrDefaultAsync();
-
                 return Json(Result(
                     "already_used",
                     "تم تسجيل دخول هذه التذكرة من قبل.",
                     guest.Name,
                     guest.Senior.Name,
-                    firstCheckIn));
+                    checkIn.AttendanceTime));
             }
+
+            if (checkIn.Status == GuestCheckInStatus.PhoneAlreadyUsed)
+            {
+                var previous = checkIn.ExistingPhoneCheckIn!;
+                return Json(Result(
+                    "phone_already_used",
+                    $"رقم الموبايل ده دخل قبل كده من عند السينيور {previous.SeniorName}.",
+                    previous.GuestName,
+                    previous.SeniorName,
+                    previous.CheckedInAtUtc));
+            }
+
+            var checkedInAt = checkIn.AttendanceTime!.Value;
 
             await _auditService.LogAsync(
                 "Mark",

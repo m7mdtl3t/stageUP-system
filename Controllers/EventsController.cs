@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using ExcelDataReader;
 
 using VivuqeQRSystem.Services;
+using VivuqeQRSystem.Helpers;
 
 namespace VivuqeQRSystem.Controllers
 {
@@ -73,7 +74,76 @@ namespace VivuqeQRSystem.Controllers
 
             if (@event == null) return NotFound();
 
+            ViewBag.DuplicatePhoneCount = @event.Seniors
+                .SelectMany(s => s.Guests)
+                .Select(g => PhoneNumberNormalizer.NormalizeForCheckIn(g.NormalizedPhone ?? g.PhoneNumber))
+                .Where(phone => !string.IsNullOrEmpty(phone))
+                .GroupBy(phone => phone)
+                .Count(group => group.Count() > 1);
+
             return View(@event);
+        }
+
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> DuplicateGuestPhones(int id)
+        {
+            var eventInfo = await _context.Events.AsNoTracking()
+                .Where(e => e.EventId == id)
+                .Select(e => new { e.EventId, e.Name })
+                .SingleOrDefaultAsync();
+            if (eventInfo == null) return NotFound();
+
+            var guests = await _context.Guests.AsNoTracking()
+                .Where(g => g.Senior!.EventId == id)
+                .Select(g => new
+                {
+                    g.GuestId,
+                    GuestName = g.Name,
+                    g.PhoneNumber,
+                    g.NormalizedPhone,
+                    g.SeniorId,
+                    SeniorName = g.Senior!.Name,
+                    g.IsAttended,
+                    g.AttendanceTime
+                })
+                .ToListAsync();
+
+            var groups = guests
+                .Select(g => new
+                {
+                    Guest = g,
+                    Phone = PhoneNumberNormalizer.NormalizeForCheckIn(g.NormalizedPhone ?? g.PhoneNumber)
+                })
+                .Where(x => !string.IsNullOrEmpty(x.Phone))
+                .GroupBy(x => x.Phone!)
+                .Where(group => group.Count() > 1)
+                .OrderByDescending(group => group.Count())
+                .ThenBy(group => group.Key)
+                .Select(group => new DuplicateGuestPhoneGroup
+                {
+                    NormalizedPhone = group.Key,
+                    Guests = group
+                        .OrderBy(x => x.Guest.SeniorName)
+                        .ThenBy(x => x.Guest.GuestName)
+                        .Select(x => new DuplicateGuestPhoneItem
+                        {
+                            GuestId = x.Guest.GuestId,
+                            GuestName = x.Guest.GuestName,
+                            SeniorId = x.Guest.SeniorId,
+                            SeniorName = x.Guest.SeniorName,
+                            IsAttended = x.Guest.IsAttended,
+                            AttendanceTime = x.Guest.AttendanceTime
+                        })
+                        .ToList()
+                })
+                .ToList();
+
+            return View(new DuplicateGuestPhonesViewModel
+            {
+                EventId = eventInfo.EventId,
+                EventName = eventInfo.Name,
+                Groups = groups
+            });
         }
 
         // GET: Events/Create
@@ -180,6 +250,7 @@ namespace VivuqeQRSystem.Controllers
             
             if (@event != null)
             {
+                await _context.GuestPhoneCheckIns.Where(c => c.EventId == id).ExecuteDeleteAsync();
                 // First, delete all guests for each senior
                 foreach (var senior in @event.Seniors)
                 {
@@ -244,6 +315,8 @@ namespace VivuqeQRSystem.Controllers
 
             if (@event == null) return NotFound();
 
+            await _context.GuestPhoneCheckIns.Where(c => c.EventId == id).ExecuteDeleteAsync();
+
             // Delete guests first
             foreach (var senior in @event.Seniors)
             {
@@ -299,6 +372,9 @@ namespace VivuqeQRSystem.Controllers
 
             if (selectedIds.Any())
             {
+                await _context.GuestPhoneCheckIns
+                    .Where(c => c.EventId == model.EventId && selectedIds.Contains(c.SeniorId))
+                    .ExecuteDeleteAsync();
                 var seniorsToDelete = await _context.Seniors
                     .Include(s => s.Guests)
                     .Where(s => selectedIds.Contains(s.SeniorId))
@@ -652,6 +728,7 @@ namespace VivuqeQRSystem.Controllers
                         {
                             Name = guestName,
                             PhoneNumber = guestPhone,
+                            NormalizedPhone = guestPhone,
                             SeniorId = parentSenior.SeniorId,
                             IsAttended = false
                         });
@@ -682,11 +759,7 @@ namespace VivuqeQRSystem.Controllers
 
         private string? formatPhone(string? phone)
         {
-            if (string.IsNullOrWhiteSpace(phone)) return null;
-            var digits = new string(phone.Where(c => c >= '0' && c <= '9').ToArray());
-            if (digits.StartsWith("00", StringComparison.Ordinal)) digits = digits[2..];
-            if (digits.StartsWith("0", StringComparison.Ordinal)) digits = "2" + digits;
-            return string.IsNullOrEmpty(digits) ? null : digits;
+            return PhoneNumberNormalizer.NormalizeForCheckIn(phone);
         }
 
         private static string? CellText(object? value)

@@ -1,0 +1,121 @@
+@model VivuqeQRSystem.Models.DuplicateGuestPhonesViewModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Duplicate Phone Numbers";
+
+    string DisplayPhone(string phone)
+    {
+        if (phone.StartsWith("20", StringComparison.Ordinal) && phone.Length == 12)
+            return "0" + phone[2..];
+        return "+" + phone;
+    }
+
+    string DisplayTime(DateTime? value)
+    {
+        if (!value.HasValue) return string.Empty;
+        var utc = value.Value.Kind == DateTimeKind.Utc
+            ? value.Value
+            : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc);
+        var cairo = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(utc, "Africa/Cairo");
+        return cairo.ToString("dd MMM yyyy, h:mm tt", CultureInfo.InvariantCulture);
+    }
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <a asp-action="Details" asp-route-id="@Model.EventId" class="text-decoration-none text-white-50">
+            <i class="fas fa-arrow-left me-1"></i>Back to @Model.EventName
+        </a>
+        <h2 class="mt-2 mb-1"><i class="fas fa-clone text-warning me-2"></i>Duplicate Phone Numbers</h2>
+        <p class="text-white-50 mb-0">Every repeated phone number and the seniors who added it.</p>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-md-4">
+        <div class="card vivuqe-card h-100"><div class="card-body">
+            <div class="text-white-50 small">Repeated phone numbers</div>
+            <div class="display-6 fw-bold text-warning">@Model.DuplicatePhoneCount</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="card vivuqe-card h-100"><div class="card-body">
+            <div class="text-white-50 small">Guest records involved</div>
+            <div class="display-6 fw-bold">@Model.GuestRecordCount</div>
+        </div></div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="card vivuqe-card h-100"><div class="card-body">
+            <div class="text-white-50 small">Extra tickets</div>
+            <div class="display-6 fw-bold text-danger">@Model.ExtraTicketCount</div>
+        </div></div>
+    </div>
+</div>
+
+@if (!Model.Groups.Any())
+{
+    <div class="card vivuqe-card text-center py-5">
+        <div class="card-body">
+            <i class="fas fa-check-circle fa-4x text-success mb-3"></i>
+            <h4>No duplicate phone numbers</h4>
+            <p class="text-white-50 mb-0">Every phone number appears once in this event.</p>
+        </div>
+    </div>
+}
+else
+{
+    <div class="d-grid gap-3">
+        @foreach (var group in Model.Groups)
+        {
+            <section class="card vivuqe-card overflow-hidden">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="fas fa-phone text-warning"></i>
+                        <strong class="fs-5" dir="ltr">@DisplayPhone(group.NormalizedPhone)</strong>
+                    </div>
+                    <span class="badge bg-warning text-dark">Repeated @group.Guests.Count times</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-dark table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Guest</th>
+                                <th>Senior</th>
+                                <th>Status</th>
+                                <th class="text-end">Open</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var guest in group.Guests)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@guest.GuestName</strong>
+                                        <div class="small text-white-50">Guest ID: @guest.GuestId</div>
+                                    </td>
+                                    <td>@guest.SeniorName</td>
+                                    <td>
+                                        @if (guest.IsAttended)
+                                        {
+                                            <span class="badge bg-success">Entered</span>
+                                            <div class="small text-white-50 mt-1">@DisplayTime(guest.AttendanceTime)</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-secondary">Not entered</span>
+                                        }
+                                    </td>
+                                    <td class="text-end">
+                                        <a asp-controller="Seniors" asp-action="Details" asp-route-id="@guest.SeniorId" asp-route-highlightGuest="@guest.GuestId" class="btn btn-sm btn-outline-light">
+                                            View
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+    </div>
+}

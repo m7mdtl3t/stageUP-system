@@ -16,6 +16,9 @@ namespace VivuqeQRSystem.Models
         [Phone]
         public string? PhoneNumber { get; set; }
 
+        [StringLength(30)]
+        public string? NormalizedPhone { get; set; }
+
         public bool IsAttended { get; set; }
 
         public DateTime? AttendanceTime { get; set; }

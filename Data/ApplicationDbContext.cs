@@ -23,6 +23,7 @@ namespace VivuqeQRSystem.Data
         public DbSet<PollVoter> PollVoters { get; set; }
         public DbSet<PollAnswer> PollAnswers { get; set; }
         public DbSet<PollVoteAttempt> PollVoteAttempts { get; set; }
+        public DbSet<GuestPhoneCheckIn> GuestPhoneCheckIns { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -47,6 +48,16 @@ namespace VivuqeQRSystem.Data
                       .OnDelete(DeleteBehavior.Cascade);
             });
 
+            modelBuilder.Entity<GuestPhoneCheckIn>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.NormalizedPhone).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.GuestName).IsRequired().HasMaxLength(200);
+                entity.Property(e => e.SeniorName).IsRequired().HasMaxLength(200);
+                entity.HasIndex(e => new { e.EventId, e.NormalizedPhone }).IsUnique();
+                entity.HasIndex(e => e.GuestId);
+            });
+
             // Configure Guest entity
             modelBuilder.Entity<Guest>(entity =>
             {
@@ -56,6 +67,7 @@ namespace VivuqeQRSystem.Data
                 // Indexes for performance
                 entity.HasIndex(e => e.Name);
                 entity.HasIndex(e => e.PhoneNumber);
+                entity.HasIndex(e => e.NormalizedPhone);
                 entity.HasIndex(e => e.IsAttended);
                 entity.HasIndex(e => e.TicketToken);
 

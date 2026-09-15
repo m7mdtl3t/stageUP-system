@@ -19,6 +19,7 @@ builder.Services.AddControllersWithViews(options =>
 builder.Services.AddSignalR();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<VivuqeQRSystem.Services.IAuditService, VivuqeQRSystem.Services.AuditService>();
+builder.Services.AddScoped<VivuqeQRSystem.Services.IGuestCheckInService, VivuqeQRSystem.Services.GuestCheckInService>();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
     
 builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)

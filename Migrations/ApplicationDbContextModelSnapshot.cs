@@ -304,6 +304,10 @@ namespace VivuqeQRSystem.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NormalizedPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("TEXT");
 
@@ -320,6 +324,8 @@ namespace VivuqeQRSystem.Migrations
 
                     b.HasIndex("Name");
 
+                    b.HasIndex("NormalizedPhone");
+
                     b.HasIndex("PhoneNumber");
 
                     b.HasIndex("SeniorId");
@@ -327,6 +333,49 @@ namespace VivuqeQRSystem.Migrations
                     b.HasIndex("TicketToken");
 
                     b.ToTable("Guests");
+                });
+
+            modelBuilder.Entity("VivuqeQRSystem.Models.GuestPhoneCheckIn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CheckedInAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EventId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("GuestId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("GuestName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NormalizedPhone")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SeniorId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SeniorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GuestId");
+
+                    b.HasIndex("EventId", "NormalizedPhone")
+                        .IsUnique();
+
+                    b.ToTable("GuestPhoneCheckIns");
                 });
 
             modelBuilder.Entity("VivuqeQRSystem.Models.Poll", b =>
