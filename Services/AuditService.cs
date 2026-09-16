@@ -28,7 +28,7 @@ namespace VivuqeQRSystem.Services
                 EntityName = entityName,
                 EntityId = entityId,
                 Username = username,
-                Timestamp = DateTime.Now,
+                Timestamp = DateTime.UtcNow,
                 Details = details
             };
 

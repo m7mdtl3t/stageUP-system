@@ -68,7 +68,7 @@
                             @foreach (var item in Model)
                             {
                                 <tr>
-                                    <td class="small text-white-50">@item.Timestamp.ToLocalTime().ToString("g")</td>
+                                    <td class="small text-white-50">@VivuqeQRSystem.Helpers.EgyptTime.FromUtc(item.Timestamp).ToString("dd/MM/yyyy hh:mm tt")</td>
                                     <td class="fw-bold text-info">@item.Username</td>
                                     <td>
                                         @{

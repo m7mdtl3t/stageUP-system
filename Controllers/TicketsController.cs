@@ -73,12 +73,11 @@ namespace VivuqeQRSystem.Controllers
 
             if (User.IsInRole("User"))
             {
-                var username = User.Identity?.Name;
-                var assignedEventId = await _context.Users
-                    .Where(u => u.Username == username)
-                    .Select(u => u.AssignedEventId)
-                    .SingleOrDefaultAsync();
-                if (!assignedEventId.HasValue || assignedEventId != guest.Senior.EventId)
+                var eventId = guest.Senior.EventId;
+                var canAccessActiveEvent = eventId.HasValue
+                    && await _context.Events.AsNoTracking()
+                        .AnyAsync(e => e.EventId == eventId.Value && e.IsActive);
+                if (!canAccessActiveEvent)
                     return Forbid();
             }
 

@@ -7,6 +7,7 @@
     const eventId = Number(app.dataset.eventId || 0);
     const checkInUrl = app.dataset.checkInUrl;
     const searchUrl = app.dataset.searchUrl;
+    const seniorSearchUrl = app.dataset.seniorSearchUrl;
     const manualCheckInUrl = app.dataset.manualCheckInUrl;
     const recentActivityUrl = app.dataset.recentActivityUrl;
     const statsUrl = app.dataset.statsUrl;
@@ -25,6 +26,7 @@
     const guestSearchOverlay = document.getElementById("guestSearchOverlay");
     const closeGuestSearchButton = document.getElementById("closeGuestSearch");
     const guestSearchInput = document.getElementById("guestSearchInput");
+    const seniorSearchInput = document.getElementById("seniorSearchInput");
     const guestSearchStatus = document.getElementById("guestSearchStatus");
     const guestSearchResults = document.getElementById("guestSearchResults");
     const recentScansList = document.getElementById("recentScansList");
@@ -191,8 +193,9 @@
         if (!guestSearchOverlay) return;
         guestSearchOverlay.hidden = true;
         if (guestSearchInput) guestSearchInput.value = "";
+        if (seniorSearchInput) seniorSearchInput.value = "";
         if (guestSearchResults) guestSearchResults.replaceChildren();
-        if (guestSearchStatus) guestSearchStatus.textContent = "ابدأ بكتابة اسم أو رقم الجيست.";
+        if (guestSearchStatus) guestSearchStatus.textContent = "اكتب حرفين على الأقل في إحدى الخانتين.";
         searchRequest?.abort();
         if (searchTimer) window.clearTimeout(searchTimer);
         if (resumeCamera) {
@@ -247,8 +250,57 @@
         });
     }
 
-    async function searchGuests() {
-        const term = guestSearchInput?.value.trim() || "";
+    function renderSeniorSearchResults(results) {
+        guestSearchResults.replaceChildren();
+        if (!results.length) {
+            guestSearchStatus.textContent = "مفيش سينيور مطابق للبحث في الفعالية الحالية.";
+            return;
+        }
+
+        guestSearchStatus.textContent = `ظهر ${results.length} سينيور`;
+        results.forEach(senior => {
+            const card = document.createElement("article");
+            card.className = "guest-search-result senior-search-result";
+
+            const details = document.createElement("div");
+            details.className = "guest-search-result-details";
+            appendText(details, "strong", "guest-search-result-name", senior.seniorName);
+            if (senior.phoneLast4)
+                appendText(details, "span", "guest-search-result-meta", `رقم الموبايل ينتهي بـ ${senior.phoneLast4}`);
+            appendText(details, "span", "guest-search-result-meta", `${senior.guestsCount} جيست`);
+            card.appendChild(details);
+
+            const button = appendText(card, "button", "senior-search-open", "عرض الجيستات");
+            button.type = "button";
+            button.addEventListener("click", () => loadSeniorGuests(senior, button));
+            guestSearchResults.appendChild(card);
+        });
+    }
+
+    async function loadSeniorGuests(senior, button) {
+        button.disabled = true;
+        button.textContent = "جاري التحميل...";
+        guestSearchStatus.textContent = `جاري تحميل جيستات ${senior.seniorName}...`;
+        try {
+            const response = await fetch(`${searchUrl}?eventId=${eventId}&seniorId=${senior.seniorId}`, {
+                credentials: "same-origin",
+                cache: "no-store"
+            });
+            if (!response.ok) throw new Error(`Server returned ${response.status}`);
+            const results = await response.json();
+            renderGuestSearchResults(results);
+            guestSearchStatus.textContent = results.length
+                ? `جيستات السينيور: ${senior.seniorName}`
+                : `السينيور ${senior.seniorName} ملوش جيستات.`;
+        } catch {
+            guestSearchStatus.textContent = "تعذر تحميل جيستات السينيور. حاول مرة أخرى.";
+            button.disabled = false;
+            button.textContent = "عرض الجيستات";
+        }
+    }
+
+    async function searchEntries(input, searchBy) {
+        const term = input?.value.trim() || "";
         guestSearchResults?.replaceChildren();
         searchRequest?.abort();
         if (term.length < 2) {
@@ -259,7 +311,8 @@
         guestSearchStatus.textContent = "جاري البحث...";
         searchRequest = new AbortController();
         try {
-            const response = await fetch(`${searchUrl}?eventId=${eventId}&query=${encodeURIComponent(term)}`, {
+            const endpoint = searchBy === "senior" ? seniorSearchUrl : searchUrl;
+            const response = await fetch(`${endpoint}?eventId=${eventId}&query=${encodeURIComponent(term)}`, {
                 credentials: "same-origin",
                 cache: "no-store",
                 signal: searchRequest.signal
@@ -269,7 +322,9 @@
                 return;
             }
             if (!response.ok) throw new Error(`Server returned ${response.status}`);
-            renderGuestSearchResults(await response.json());
+            const results = await response.json();
+            if (searchBy === "senior") renderSeniorSearchResults(results);
+            else renderGuestSearchResults(results);
         } catch (error) {
             if (error.name !== "AbortError")
                 guestSearchStatus.textContent = "تعذر البحث. تأكد من الإنترنت وحاول مرة أخرى.";
@@ -413,6 +468,8 @@
             appendText(details, "strong", "recent-scan-name", item.guestName || "تذكرة غير معروفة");
             if (item.seniorName)
                 appendText(details, "span", "recent-scan-senior", `السينيور: ${item.seniorName}`);
+            if (item.scannedByUsername)
+                appendText(details, "span", "recent-scan-operator", `تمت بواسطة: ${item.scannedByUsername}`);
             appendText(details, "span", "recent-scan-message", item.message || "");
             row.appendChild(details);
 
@@ -447,8 +504,14 @@
         if (event.target === guestSearchOverlay) closeGuestSearch();
     });
     guestSearchInput?.addEventListener("input", () => {
+        if (seniorSearchInput) seniorSearchInput.value = "";
         if (searchTimer) window.clearTimeout(searchTimer);
-        searchTimer = window.setTimeout(searchGuests, 250);
+        searchTimer = window.setTimeout(() => searchEntries(guestSearchInput, "guest"), 250);
+    });
+    seniorSearchInput?.addEventListener("input", () => {
+        if (guestSearchInput) guestSearchInput.value = "";
+        if (searchTimer) window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => searchEntries(seniorSearchInput, "senior"), 250);
     });
     recentLimitButtons.forEach(button => {
         button.addEventListener("click", () => {

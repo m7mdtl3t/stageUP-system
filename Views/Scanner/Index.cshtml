@@ -15,9 +15,10 @@
     <main id="scannerApp"
           class="scanner-app"
           data-event-id="@(Model.EventId?.ToString() ?? string.Empty)"
-          data-check-in-url="@Url.Action("CheckIn", "Scanner")"
-          data-search-url="@Url.Action("SearchGuests", "Scanner")"
-          data-manual-check-in-url="@Url.Action("ManualCheckIn", "Scanner")"
+           data-check-in-url="@Url.Action("CheckIn", "Scanner")"
+           data-search-url="@Url.Action("SearchGuests", "Scanner")"
+           data-senior-search-url="@Url.Action("SearchSeniors", "Scanner")"
+           data-manual-check-in-url="@Url.Action("ManualCheckIn", "Scanner")"
           data-recent-activity-url="@Url.Action("RecentActivity", "Scanner")"
           data-stats-url="@Url.Action("Stats", "Scanner")">
         <header class="scanner-header">
@@ -69,8 +70,8 @@
             <button id="openGuestSearch" class="manual-search-trigger" type="button">
                 <span class="manual-search-icon" aria-hidden="true">⌕</span>
                 <span>
-                    <strong>بحث يدوي عن جيست</strong>
-                    <small>بالاسم أو رقم الموبايل أو اسم السينيور</small>
+                    <strong>بحث يدوي</strong>
+                    <small>ابحث عن جيست أو سينيور في خانة منفصلة</small>
                 </span>
                 <span class="manual-search-arrow" aria-hidden="true">‹</span>
             </button>
@@ -98,7 +99,7 @@
                 <header class="recent-scans-header">
                     <div>
                         <h2 id="recentScansTitle">آخر عمليات السكان</h2>
-                        <p>أحدث محاولات الدخول للفعالية الحالية</p>
+                        <p>مشتركة بين كل أجهزة السكان وتوضح مين نفّذ العملية</p>
                     </div>
                     <div class="recent-scans-limit" aria-label="عدد العمليات المعروضة">
                         <button class="active" type="button" data-take="10">10</button>
@@ -127,13 +128,22 @@
             <section class="guest-search-panel" role="dialog" aria-modal="true" aria-labelledby="guestSearchTitle">
                 <header class="guest-search-header">
                     <div>
-                        <h1 id="guestSearchTitle">بحث يدوي عن جيست</h1>
-                        <p>ابحث بالاسم أو رقم الموبايل أو اسم السينيور</p>
+                        <h1 id="guestSearchTitle">البحث اليدوي</h1>
+                        <p>اختار البحث بالجيست أو بالسينيور</p>
                     </div>
                     <button id="closeGuestSearch" class="guest-search-close" type="button" aria-label="إغلاق">×</button>
                 </header>
-                <input id="guestSearchInput" class="guest-search-input" type="search" autocomplete="off" placeholder="اكتب حرفين على الأقل..." />
-                <div id="guestSearchStatus" class="guest-search-status">ابدأ بكتابة اسم أو رقم الجيست.</div>
+                <div class="scanner-search-fields">
+                    <label class="scanner-search-field guest-field">
+                        <span>👥 GUESTS</span>
+                        <input id="guestSearchInput" class="guest-search-input" type="search" autocomplete="off" placeholder="اسم أو رقم الجيست..." />
+                    </label>
+                    <label class="scanner-search-field senior-field">
+                        <span>🎓 SENIORS</span>
+                        <input id="seniorSearchInput" class="guest-search-input" type="search" autocomplete="off" placeholder="اسم أو رقم السينيور..." />
+                    </label>
+                </div>
+                <div id="guestSearchStatus" class="guest-search-status">اكتب حرفين على الأقل في إحدى الخانتين.</div>
                 <div id="guestSearchResults" class="guest-search-results"></div>
             </section>
         </div>

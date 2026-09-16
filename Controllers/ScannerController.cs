@@ -90,7 +90,9 @@ namespace VivuqeQRSystem.Controllers
 
             take = take >= 20 ? 20 : 10;
             var items = await _context.ScannerActivityLogs.AsNoTracking()
-                .Where(log => log.EventId == eventId)
+                .Where(log => log.EventId == eventId
+                    && (!log.GuestId.HasValue
+                        || _context.Guests.Any(guest => guest.GuestId == log.GuestId.Value && guest.IsAttended)))
                 .OrderByDescending(log => log.ScannedAtUtc)
                 .Take(take)
                 .Select(log => new
@@ -101,6 +103,7 @@ namespace VivuqeQRSystem.Controllers
                     log.Status,
                     log.Message,
                     log.Source,
+                    log.ScannedByUsername,
                     scannedAt = ToUtcIsoString(log.ScannedAtUtc)
                 })
                 .ToListAsync();
@@ -109,18 +112,26 @@ namespace VivuqeQRSystem.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> SearchGuests(int eventId, string? query)
+        public async Task<IActionResult> SearchGuests(int eventId, string? query, int? seniorId = null)
         {
             if (!await CanAccessEventAsync(eventId))
                 return Forbid();
 
             var term = query?.Trim();
-            if (string.IsNullOrWhiteSpace(term) || term.Length < 2)
+            if (!seniorId.HasValue && (string.IsNullOrWhiteSpace(term) || term.Length < 2))
                 return Json(Array.Empty<object>());
 
-            var phoneTerm = new string(term.Where(char.IsDigit).ToArray());
-            var guests = await _context.Guests.AsNoTracking()
-                .Where(g => g.Senior!.EventId == eventId)
+            if (seniorId.HasValue && !await _context.Seniors.AsNoTracking()
+                    .AnyAsync(s => s.SeniorId == seniorId.Value && s.EventId == eventId))
+                return Json(Array.Empty<object>());
+
+            var phoneTerm = new string((term ?? string.Empty).Where(char.IsDigit).ToArray());
+            var guestQuery = _context.Guests.AsNoTracking()
+                .Where(g => g.Senior!.EventId == eventId);
+            if (seniorId.HasValue)
+                guestQuery = guestQuery.Where(g => g.SeniorId == seniorId.Value);
+
+            var guests = await guestQuery
                 .Select(g => new
                 {
                     g.GuestId,
@@ -139,10 +150,9 @@ namespace VivuqeQRSystem.Controllers
                     Guest = g,
                     Phone = PhoneNumberNormalizer.NormalizeForCheckIn(g.NormalizedPhone ?? g.PhoneNumber)
                 })
-                .Where(x =>
-                    x.Guest.GuestName.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || x.Guest.SeniorName.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || (phoneTerm.Length >= 2 && (x.Phone?.Contains(phoneTerm, StringComparison.Ordinal) ?? false)))
+                .Where(x => seniorId.HasValue
+                    || x.Guest.GuestName.Contains(term!, StringComparison.OrdinalIgnoreCase)
+                        || (phoneTerm.Length >= 2 && (x.Phone?.Contains(phoneTerm, StringComparison.Ordinal) ?? false)))
                 .OrderBy(x => x.Guest.GuestName)
                 .Take(20)
                 .ToList();
@@ -175,6 +185,51 @@ namespace VivuqeQRSystem.Controllers
                     previousAttendanceTime = phoneUsedByAnotherGuest ? ToUtcIsoString(claim!.CheckedInAtUtc) : null
                 };
             }));
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> SearchSeniors(int eventId, string? query)
+        {
+            if (!await CanAccessEventAsync(eventId))
+                return Forbid();
+
+            var term = query?.Trim();
+            if (string.IsNullOrWhiteSpace(term) || term.Length < 2)
+                return Json(Array.Empty<object>());
+
+            var phoneTerm = new string(term.Where(char.IsDigit).ToArray());
+            var seniors = await _context.Seniors.AsNoTracking()
+                .Where(s => s.EventId == eventId)
+                .Select(s => new
+                {
+                    s.SeniorId,
+                    SeniorName = s.Name,
+                    s.PhoneNumber,
+                    GuestsCount = s.Guests.Count
+                })
+                .ToListAsync();
+
+            return Json(seniors
+                .Select(s => new
+                {
+                    Senior = s,
+                    Phone = PhoneNumberNormalizer.NormalizeForCheckIn(s.PhoneNumber)
+                })
+                .Where(x => x.Senior.SeniorName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || (phoneTerm.Length >= 2 && (x.Phone?.Contains(phoneTerm, StringComparison.Ordinal) ?? false)))
+                .OrderBy(x => x.Senior.SeniorName)
+                .Take(20)
+                .Select(x =>
+                {
+                    var digits = new string((x.Senior.PhoneNumber ?? x.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+                    return new
+                    {
+                        seniorId = x.Senior.SeniorId,
+                        seniorName = x.Senior.SeniorName,
+                        phoneLast4 = digits.Length > 4 ? digits[^4..] : digits,
+                        guestsCount = x.Senior.GuestsCount
+                    };
+                }));
         }
 
         [HttpPost]

@@ -12,7 +12,7 @@ namespace VivuqeQRSystem.Models
         public string EntityId { get; set; } = string.Empty;   // ID of the entity
         
         public string Username { get; set; } = string.Empty;   // Who performed the action
-        public DateTime Timestamp { get; set; } = DateTime.Now;
+        public DateTime Timestamp { get; set; } = DateTime.UtcNow;
         
         public string Details { get; set; } = string.Empty;    // JSON or description of changes
     }
