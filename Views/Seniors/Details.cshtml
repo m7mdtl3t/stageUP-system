@@ -139,10 +139,10 @@
                         @foreach (var g in Model.Guests)
                         {
                             <tr class="guest-data-row" data-guest-id="@g.GuestId" data-search="@($"{g.Name} {g.PhoneNumber}".ToLowerInvariant())">
-                                <td data-label="Name">
+                                <td class="guest-name-cell" data-label="Name">
                                     <i class="fas fa-user me-2"></i>@g.Name
                                 </td>
-                                <td data-label="Phone">
+                                <td class="guest-phone-cell" data-label="Phone">
                                     @if (!string.IsNullOrEmpty(g.PhoneNumber))
                                     {
                                         <span class="phone-badge">@g.PhoneNumber</span>
@@ -152,7 +152,7 @@
                                         <span class="text-white-50">-</span>
                                     }
                                 </td>
-                                <td data-label="Status">
+                                <td class="guest-status-cell" data-label="Status">
                                     @if (g.IsAttended)
                                     {
                                         <span class="badge bg-success">
@@ -166,7 +166,7 @@
                                         </span>
                                     }
                                 </td>
-                                <td class="d-none d-md-table-cell" data-label="Time">
+                                <td class="guest-time-cell d-none d-md-table-cell @(!g.IsAttended ? "guest-time-empty" : string.Empty)" data-label="Time">
                                     @if (g.IsAttended)
                                     {
                                         <i class="fas fa-calendar-check me-1"></i>@(g.AttendanceTime.HasValue ? EgyptTime.FromUtc(g.AttendanceTime.Value).ToString("hh:mm tt") : "")

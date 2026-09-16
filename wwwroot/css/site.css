@@ -1071,3 +1071,128 @@ h6 {
     overflow-wrap: anywhere;
   }
 }
+
+/* Compact guest cards for real mobile browsers. */
+@media (max-width: 767.98px) {
+  .senior-details-page .guest-management-card .card-header,
+  .senior-details-page .guest-management-card .card-body {
+    padding: 0.85rem;
+  }
+
+  .senior-details-page .guest-management-card .table-responsive {
+    overflow: visible;
+  }
+
+  .guest-management-table,
+  .guest-management-table tbody {
+    display: block;
+    width: 100%;
+    background: transparent !important;
+  }
+
+  .guest-management-table .guest-data-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name status"
+      "phone actions"
+      "time time";
+    align-items: center;
+    column-gap: 0.65rem;
+    row-gap: 0.55rem;
+    width: 100%;
+    padding: 0.8rem !important;
+    margin-bottom: 0.65rem;
+    border: 1px solid rgba(167, 139, 250, 0.24);
+    border-radius: 13px;
+    background: rgba(30, 27, 75, 0.78) !important;
+    box-shadow: 0 7px 18px rgba(15, 23, 42, 0.16);
+  }
+
+  .guest-management-table .guest-data-row td {
+    display: flex !important;
+    align-items: center;
+    width: auto !important;
+    min-width: 0;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: #f8fafc !important;
+    text-align: left !important;
+    white-space: normal !important;
+  }
+
+  .guest-management-table .guest-data-row td::before {
+    content: none !important;
+  }
+
+  .guest-management-table .guest-name-cell {
+    grid-area: name;
+    overflow-wrap: anywhere;
+    font-size: 0.95rem;
+    font-weight: 700;
+  }
+
+  .guest-management-table .guest-name-cell .fa-user {
+    color: #c4b5fd;
+  }
+
+  .guest-management-table .guest-phone-cell {
+    grid-area: phone;
+  }
+
+  .guest-management-table .phone-badge {
+    max-width: 100%;
+    padding: 0.38rem 0.55rem;
+    font-size: 0.82rem;
+    line-height: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .guest-management-table .guest-status-cell {
+    grid-area: status;
+    justify-content: flex-end;
+  }
+
+  .guest-management-table .guest-status-cell .badge {
+    padding: 0.38rem 0.5rem;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+
+  .guest-management-table .guest-row-actions {
+    grid-area: actions;
+    display: flex !important;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+  }
+
+  .guest-management-table .guest-row-actions form,
+  .guest-management-table .guest-row-actions button {
+    margin: 0;
+  }
+
+  .guest-management-table .guest-row-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    padding: 0;
+    border-radius: 9px;
+  }
+
+  .guest-management-table .guest-time-cell.d-none.d-md-table-cell {
+    grid-area: time;
+    display: flex !important;
+    padding-top: 0.45rem !important;
+    border-top: 1px solid rgba(167, 139, 250, 0.16) !important;
+    color: #cbd5e1 !important;
+    font-size: 0.76rem;
+  }
+
+  .guest-management-table .guest-time-empty.d-none.d-md-table-cell {
+    display: none !important;
+  }
+}
