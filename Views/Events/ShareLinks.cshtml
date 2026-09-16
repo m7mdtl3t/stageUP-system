@@ -18,15 +18,15 @@
                         <span class="badge bg-primary">@Model.Seniors.Count Seniors</span>
                     </p>
                 </div>
-                <div class="d-flex gap-2 flex-wrap">
+                <div class="share-links-actions d-flex gap-2 flex-wrap">
+                    <button id="copyAllBtn" class="btn btn-success btn-sm" type="button">
+                        <i class="fas fa-clipboard-list me-1"></i>Copy All
+                    </button>
                     <form asp-action="GenerateTokens" asp-route-id="@Model.EventId" method="post" class="d-inline">
-                        <button type="submit" class="btn btn-primary btn-sm">
+                        <button type="submit" class="btn btn-outline-info btn-sm">
                             <i class="fas fa-key me-1"></i>Generate Tokens
                         </button>
                     </form>
-                    <button id="copyAllBtn" class="btn btn-outline-info btn-sm">
-                        <i class="fas fa-clipboard-list me-1"></i>Copy All as List
-                    </button>
                     <a asp-action="Details" asp-route-id="@Model.EventId" class="btn btn-outline-light btn-sm">
                         <i class="fas fa-arrow-left me-1"></i>Back
                     </a>
@@ -34,18 +34,18 @@
             </div>
             <div class="card-body">
                 <!-- Instructions -->
-                <div class="alert alert-info mb-4">
-                    <h6 class="alert-heading"><i class="fas fa-info-circle me-2"></i>إزاي تبعت اللينكات للـ Seniors:</h6>
-                    <ol class="mb-0 ps-3">
-                        <li>دوس <strong>"Generate Tokens"</strong> لو أول مرة عشان تعمل لينكات</li>
-                        <li>دوس <strong>"WhatsApp"</strong> عشان تبعت لكل واحد لوحده</li>
-                        <li>أو دوس <strong>"Copy All as List"</strong> عشان تاخد كل اللينكات كوبي مرة واحدة</li>
+                <details class="ui-help-panel mb-4">
+                    <summary><i class="fas fa-info-circle me-2"></i>How to send Senior links</summary>
+                    <ol class="mb-0 mt-3 ps-3">
+                        <li>Use <strong>Generate Tokens</strong> once if links have not been created yet.</li>
+                        <li>Use <strong>WhatsApp</strong> to send one Senior's link.</li>
+                        <li>Use <strong>Copy All</strong> to copy every available Senior link.</li>
                     </ol>
-                </div>
+                </details>
 
                 <!-- Senior List -->
                 <div class="table-responsive">
-                    <table class="table table-dark table-striped align-middle">
+                    <table class="table table-dark table-striped align-middle responsive-data-table share-links-table">
                         <thead>
                             <tr>
                                 <th><i class="fas fa-user-graduate me-1"></i>Senior</th>
@@ -67,8 +67,8 @@
                                 }
                                 
                                 <tr class="senior-row" data-name="@senior.Name" data-link="@shareLink">
-                                    <td><strong>@senior.Name</strong></td>
-                                    <td>
+                                    <td data-label="Senior"><strong>@senior.Name</strong></td>
+                                    <td data-label="Phone">
                                         @if (!string.IsNullOrEmpty(senior.PhoneNumber))
                                         {
                                             <span class="badge bg-secondary">@senior.PhoneNumber</span>
@@ -78,8 +78,8 @@
                                             <span class="text-warning"><i class="fas fa-exclamation-triangle me-1"></i>No phone</span>
                                         }
                                     </td>
-                                    <td><span class="badge bg-primary">@senior.NumberOfGuests</span></td>
-                                    <td>
+                                    <td data-label="Guests"><span class="badge bg-primary">@senior.Guests.Count</span></td>
+                                    <td data-label="Share Link">
                                         @if (hasToken)
                                         {
                                             <code class="text-success small">@shareLink</code>
@@ -89,7 +89,7 @@
                                             <span class="text-warning"><i class="fas fa-exclamation-triangle me-1"></i>No token</span>
                                         }
                                     </td>
-                                    <td>
+                                    <td data-label="Actions" class="share-row-actions">
                                         @if (hasToken)
                                         {
                                             <button class="btn btn-success btn-sm whatsapp-btn" 
@@ -177,14 +177,12 @@
             if (count > 0) {
                 navigator.clipboard.writeText(text).then(() => {
                     const originalHtml = this.innerHTML;
+                    const originalClassName = this.className;
                     this.innerHTML = '<i class="fas fa-check me-1"></i>Copied!';
-                    this.classList.remove('btn-outline-info');
-                    this.classList.add('btn-success');
                     
                     setTimeout(() => {
                         this.innerHTML = originalHtml;
-                        this.classList.remove('btn-success');
-                        this.classList.add('btn-outline-info');
+                        this.className = originalClassName;
                     }, 2000);
                 });
             } else {

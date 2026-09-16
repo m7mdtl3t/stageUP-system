@@ -16,6 +16,9 @@
           class="scanner-app"
           data-event-id="@(Model.EventId?.ToString() ?? string.Empty)"
           data-check-in-url="@Url.Action("CheckIn", "Scanner")"
+          data-search-url="@Url.Action("SearchGuests", "Scanner")"
+          data-manual-check-in-url="@Url.Action("ManualCheckIn", "Scanner")"
+          data-recent-activity-url="@Url.Action("RecentActivity", "Scanner")"
           data-stats-url="@Url.Action("Stats", "Scanner")">
         <header class="scanner-header">
             <a class="brand" href="/" aria-label="العودة للرئيسية">
@@ -28,7 +31,7 @@
             </span>
         </header>
 
-        @if (User.IsInRole("Admin") && Model.Events.Count > 1)
+        @if (Model.Events.Count > 1)
         {
             <label class="event-picker">
                 <span>الفعالية</span>
@@ -58,11 +61,20 @@
         {
             <section class="empty-state">
                 <h1>لا توجد فعالية متاحة</h1>
-                <p>أنشئ فعالية أو اربط حساب الموظف بفعالية ثم افتح الاسكانر مرة أخرى.</p>
+                <p>لا توجد فعالية شغالة حاليًا. فعّل فعالية ثم افتح الاسكانر مرة أخرى.</p>
             </section>
         }
         else
         {
+            <button id="openGuestSearch" class="manual-search-trigger" type="button">
+                <span class="manual-search-icon" aria-hidden="true">⌕</span>
+                <span>
+                    <strong>بحث يدوي عن جيست</strong>
+                    <small>بالاسم أو رقم الموبايل أو اسم السينيور</small>
+                </span>
+                <span class="manual-search-arrow" aria-hidden="true">‹</span>
+            </button>
+
             @if (!Model.IsActive)
             {
                 <div class="inactive-warning">الفعالية متوقفة، ولن يتم قبول أي تذكرة.</div>
@@ -82,13 +94,21 @@
                 <button id="torchButton" class="secondary-button" type="button" hidden>تشغيل الفلاش</button>
             </section>
 
-            <details class="manual-entry">
-                <summary>إدخال كود التذكرة يدويًا</summary>
-                <form id="manualForm">
-                    <input id="manualCode" type="text" inputmode="text" autocomplete="off" placeholder="الصق رابط أو كود التذكرة" />
-                    <button type="submit">فحص التذكرة</button>
-                </form>
-            </details>
+            <section class="recent-scans" aria-labelledby="recentScansTitle">
+                <header class="recent-scans-header">
+                    <div>
+                        <h2 id="recentScansTitle">آخر عمليات السكان</h2>
+                        <p>أحدث محاولات الدخول للفعالية الحالية</p>
+                    </div>
+                    <div class="recent-scans-limit" aria-label="عدد العمليات المعروضة">
+                        <button class="active" type="button" data-take="10">10</button>
+                        <button type="button" data-take="20">20</button>
+                    </div>
+                </header>
+                <div id="recentScansList" class="recent-scans-list">
+                    <div class="recent-scans-empty">لا توجد عمليات سكان حتى الآن.</div>
+                </div>
+            </section>
         }
 
         <div id="resultOverlay" class="result-overlay" aria-live="assertive" hidden>
@@ -101,6 +121,21 @@
                 <p id="attendanceTime" class="attendance-time"></p>
                 <button id="closeResult" type="button">المسح التالي</button>
             </div>
+        </div>
+
+        <div id="guestSearchOverlay" class="guest-search-overlay" hidden>
+            <section class="guest-search-panel" role="dialog" aria-modal="true" aria-labelledby="guestSearchTitle">
+                <header class="guest-search-header">
+                    <div>
+                        <h1 id="guestSearchTitle">بحث يدوي عن جيست</h1>
+                        <p>ابحث بالاسم أو رقم الموبايل أو اسم السينيور</p>
+                    </div>
+                    <button id="closeGuestSearch" class="guest-search-close" type="button" aria-label="إغلاق">×</button>
+                </header>
+                <input id="guestSearchInput" class="guest-search-input" type="search" autocomplete="off" placeholder="اكتب حرفين على الأقل..." />
+                <div id="guestSearchStatus" class="guest-search-status">ابدأ بكتابة اسم أو رقم الجيست.</div>
+                <div id="guestSearchResults" class="guest-search-results"></div>
+            </section>
         </div>
 
         <div id="toast" class="toast" aria-live="polite" hidden></div>

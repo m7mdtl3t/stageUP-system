@@ -6,6 +6,9 @@
 
     const eventId = Number(app.dataset.eventId || 0);
     const checkInUrl = app.dataset.checkInUrl;
+    const searchUrl = app.dataset.searchUrl;
+    const manualCheckInUrl = app.dataset.manualCheckInUrl;
+    const recentActivityUrl = app.dataset.recentActivityUrl;
     const statsUrl = app.dataset.statsUrl;
     const csrfToken = document.querySelector('#antiforgeryForm input[name="__RequestVerificationToken"]')?.value;
     const startButton = document.getElementById("startScanner");
@@ -16,10 +19,16 @@
     const closeResultButton = document.getElementById("closeResult");
     const connectionBadge = document.getElementById("connectionBadge");
     const attendedCount = document.getElementById("attendedCount");
-    const manualForm = document.getElementById("manualForm");
-    const manualCode = document.getElementById("manualCode");
     const eventSelect = document.getElementById("eventSelect");
     const toast = document.getElementById("toast");
+    const openGuestSearchButton = document.getElementById("openGuestSearch");
+    const guestSearchOverlay = document.getElementById("guestSearchOverlay");
+    const closeGuestSearchButton = document.getElementById("closeGuestSearch");
+    const guestSearchInput = document.getElementById("guestSearchInput");
+    const guestSearchStatus = document.getElementById("guestSearchStatus");
+    const guestSearchResults = document.getElementById("guestSearchResults");
+    const recentScansList = document.getElementById("recentScansList");
+    const recentLimitButtons = document.querySelectorAll(".recent-scans-limit button");
 
     let scanner = null;
     let scannerRunning = false;
@@ -27,6 +36,9 @@
     let torchOn = false;
     let audioContext = null;
     let statsTimer = null;
+    let searchTimer = null;
+    let searchRequest = null;
+    let recentTake = 10;
 
     function setConnectionState() {
         if (!connectionBadge) return;
@@ -119,7 +131,7 @@
             attendedCount.textContent = result.attendedCount;
 
         if (isSuccess) playSuccess(); else playError();
-
+        refreshRecentActivity();
     }
 
     function closeResult() {
@@ -164,6 +176,136 @@
                 status: "offline",
                 message: "تعذر الاتصال بالسيرفر. تأكد من الإنترنت ثم حاول مرة أخرى."
             });
+        }
+    }
+
+    function openGuestSearch() {
+        if (!guestSearchOverlay) return;
+        scanLocked = true;
+        try { scanner?.pause(true); } catch { /* Camera may not be running yet. */ }
+        guestSearchOverlay.hidden = false;
+        window.setTimeout(() => guestSearchInput?.focus(), 50);
+    }
+
+    function closeGuestSearch(resumeCamera = true) {
+        if (!guestSearchOverlay) return;
+        guestSearchOverlay.hidden = true;
+        if (guestSearchInput) guestSearchInput.value = "";
+        if (guestSearchResults) guestSearchResults.replaceChildren();
+        if (guestSearchStatus) guestSearchStatus.textContent = "ابدأ بكتابة اسم أو رقم الجيست.";
+        searchRequest?.abort();
+        if (searchTimer) window.clearTimeout(searchTimer);
+        if (resumeCamera) {
+            scanLocked = false;
+            try { scanner?.resume(); } catch { /* Camera may not be running yet. */ }
+        }
+    }
+
+    function appendText(parent, tagName, className, text) {
+        const element = document.createElement(tagName);
+        element.className = className;
+        element.textContent = text;
+        parent.appendChild(element);
+        return element;
+    }
+
+    function renderGuestSearchResults(results) {
+        guestSearchResults.replaceChildren();
+        if (!results.length) {
+            guestSearchStatus.textContent = "مفيش جيست مطابق للبحث في الفعالية الحالية.";
+            return;
+        }
+
+        guestSearchStatus.textContent = `ظهر ${results.length} نتيجة`;
+        results.forEach(guest => {
+            const card = document.createElement("article");
+            card.className = "guest-search-result";
+
+            const details = document.createElement("div");
+            details.className = "guest-search-result-details";
+            appendText(details, "strong", "guest-search-result-name", guest.guestName);
+            appendText(details, "span", "guest-search-result-meta", `السينيور: ${guest.seniorName}`);
+            if (guest.phoneLast4)
+                appendText(details, "span", "guest-search-result-meta", `رقم الموبايل ينتهي بـ ${guest.phoneLast4}`);
+            card.appendChild(details);
+
+            if (guest.isAttended) {
+                const time = formatTime(guest.attendanceTime);
+                appendText(card, "span", "guest-search-result-state used", time ? `دخل الساعة ${time}` : "دخل من قبل");
+            } else if (guest.phoneAlreadyUsed) {
+                const time = formatTime(guest.previousAttendanceTime);
+                const state = appendText(card, "span", "guest-search-result-state blocked", "الرقم دخل من قبل");
+                state.title = `${guest.previousGuestName || ""} - ${guest.previousSeniorName || ""}${time ? ` - ${time}` : ""}`;
+                appendText(details, "span", "guest-search-result-warning", `دخل باسم ${guest.previousGuestName} عند ${guest.previousSeniorName}${time ? ` الساعة ${time}` : ""}`);
+            } else {
+                const button = appendText(card, "button", "guest-search-checkin", "تسجيل الدخول");
+                button.type = "button";
+                button.addEventListener("click", () => manualGuestCheckIn(guest.guestId, button));
+            }
+
+            guestSearchResults.appendChild(card);
+        });
+    }
+
+    async function searchGuests() {
+        const term = guestSearchInput?.value.trim() || "";
+        guestSearchResults?.replaceChildren();
+        searchRequest?.abort();
+        if (term.length < 2) {
+            guestSearchStatus.textContent = "اكتب حرفين على الأقل للبحث.";
+            return;
+        }
+
+        guestSearchStatus.textContent = "جاري البحث...";
+        searchRequest = new AbortController();
+        try {
+            const response = await fetch(`${searchUrl}?eventId=${eventId}&query=${encodeURIComponent(term)}`, {
+                credentials: "same-origin",
+                cache: "no-store",
+                signal: searchRequest.signal
+            });
+            if (response.status === 401 || response.redirected) {
+                window.location.href = `/Account/Login?returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+                return;
+            }
+            if (!response.ok) throw new Error(`Server returned ${response.status}`);
+            renderGuestSearchResults(await response.json());
+        } catch (error) {
+            if (error.name !== "AbortError")
+                guestSearchStatus.textContent = "تعذر البحث. تأكد من الإنترنت وحاول مرة أخرى.";
+        }
+    }
+
+    async function manualGuestCheckIn(guestId, button) {
+        if (!navigator.onLine) {
+            closeGuestSearch(false);
+            showResult({ status: "offline", message: "الاتصال بالسيرفر مقطوع. حاول مرة أخرى بعد رجوع الإنترنت." });
+            return;
+        }
+
+        button.disabled = true;
+        button.textContent = "جاري التسجيل...";
+        try {
+            const response = await fetch(manualCheckInUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/json",
+                    "RequestVerificationToken": csrfToken
+                },
+                body: JSON.stringify({ guestId, eventId })
+            });
+            if (response.status === 401 || response.redirected) {
+                window.location.href = `/Account/Login?returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`;
+                return;
+            }
+            if (!response.ok) throw new Error(`Server returned ${response.status}`);
+            const result = await response.json();
+            closeGuestSearch(false);
+            showResult(result);
+        } catch {
+            closeGuestSearch(false);
+            showResult({ status: "offline", message: "تعذر الاتصال بالسيرفر. تأكد من الإنترنت ثم حاول مرة أخرى." });
         }
     }
 
@@ -238,26 +380,98 @@
         } catch { /* The connection badge communicates the network state. */ }
     }
 
+    function recentStatusLabel(status) {
+        return {
+            success: "تم الدخول",
+            already_used: "مستخدم قبل كده",
+            phone_already_used: "الرقم دخل قبل كده",
+            wrong_event: "فعالية مختلفة",
+            inactive: "الفعالية متوقفة",
+            invalid: "تذكرة غير صالحة"
+        }[status] || "مرفوض";
+    }
+
+    function renderRecentActivity(items) {
+        if (!recentScansList) return;
+        recentScansList.replaceChildren();
+        if (!items.length) {
+            appendText(recentScansList, "div", "recent-scans-empty", "لا توجد عمليات سكان حتى الآن.");
+            return;
+        }
+
+        items.forEach(item => {
+            const row = document.createElement("article");
+            row.className = `recent-scan-item ${item.status === "success" ? "accepted" : "rejected"}`;
+
+            const state = document.createElement("span");
+            state.className = "recent-scan-state";
+            state.textContent = item.status === "success" ? "✓" : "!";
+            row.appendChild(state);
+
+            const details = document.createElement("div");
+            details.className = "recent-scan-details";
+            appendText(details, "strong", "recent-scan-name", item.guestName || "تذكرة غير معروفة");
+            if (item.seniorName)
+                appendText(details, "span", "recent-scan-senior", `السينيور: ${item.seniorName}`);
+            appendText(details, "span", "recent-scan-message", item.message || "");
+            row.appendChild(details);
+
+            const meta = document.createElement("div");
+            meta.className = "recent-scan-meta";
+            appendText(meta, "span", `recent-scan-badge ${item.status === "success" ? "accepted" : "rejected"}`, recentStatusLabel(item.status));
+            appendText(meta, "time", "recent-scan-time", formatTime(item.scannedAt));
+            row.appendChild(meta);
+            recentScansList.appendChild(row);
+        });
+    }
+
+    async function refreshRecentActivity() {
+        if (!eventId || !recentActivityUrl || !recentScansList || !navigator.onLine || document.hidden) return;
+        try {
+            const response = await fetch(`${recentActivityUrl}?eventId=${eventId}&take=${recentTake}`, {
+                credentials: "same-origin",
+                cache: "no-store"
+            });
+            if (!response.ok) return;
+            renderRecentActivity(await response.json());
+        } catch { /* Keep the current list visible if a refresh fails. */ }
+    }
+
     startButton?.addEventListener("click", startScanner);
     stopButton?.addEventListener("click", stopScanner);
     torchButton?.addEventListener("click", toggleTorch);
     closeResultButton?.addEventListener("click", closeResult);
-    manualForm?.addEventListener("submit", event => {
-        event.preventDefault();
-        const value = manualCode.value.trim();
-        manualCode.value = "";
-        submitCode(value);
+    openGuestSearchButton?.addEventListener("click", openGuestSearch);
+    closeGuestSearchButton?.addEventListener("click", () => closeGuestSearch());
+    guestSearchOverlay?.addEventListener("click", event => {
+        if (event.target === guestSearchOverlay) closeGuestSearch();
+    });
+    guestSearchInput?.addEventListener("input", () => {
+        if (searchTimer) window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(searchGuests, 250);
+    });
+    recentLimitButtons.forEach(button => {
+        button.addEventListener("click", () => {
+            recentTake = Number(button.dataset.take) >= 20 ? 20 : 10;
+            recentLimitButtons.forEach(item => item.classList.toggle("active", item === button));
+            refreshRecentActivity();
+        });
     });
     eventSelect?.addEventListener("change", () => {
         window.location.href = `/Scanner?eventId=${encodeURIComponent(eventSelect.value)}`;
     });
-    window.addEventListener("online", () => { setConnectionState(); refreshStats(); });
+    window.addEventListener("online", () => { setConnectionState(); refreshStats(); refreshRecentActivity(); });
     window.addEventListener("offline", setConnectionState);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStats(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshStats(); refreshRecentActivity(); } });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && guestSearchOverlay && !guestSearchOverlay.hidden)
+            closeGuestSearch();
+    });
 
     setConnectionState();
     refreshStats();
-    statsTimer = window.setInterval(refreshStats, 15000);
+    refreshRecentActivity();
+    statsTimer = window.setInterval(() => { refreshStats(); refreshRecentActivity(); }, 15000);
     window.addEventListener("beforeunload", () => {
         if (statsTimer) window.clearInterval(statsTimer);
         if (scannerRunning) scanner.stop().catch(() => { });

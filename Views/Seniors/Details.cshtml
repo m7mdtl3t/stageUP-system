@@ -1,6 +1,6 @@
 @model VivuqeQRSystem.Models.Senior
 
-<div class="row g-4">
+<div class="row g-4 senior-details-page">
     @if (TempData["GuestLimit"] != null)
     {
         <div class="col-12">
@@ -110,15 +110,22 @@
     </div>
     
     <div class="col-12 col-lg-8">
-        <div class="card vivuqe-card">
+        <div class="card vivuqe-card guest-management-card">
             <div class="card-header">
-                <h5 class="card-title mb-0">
-                    <i class="fas fa-list me-2"></i>Guests Management
-                </h5>
+                <div class="guest-management-heading">
+                    <div>
+                        <h5 class="card-title mb-1"><i class="fas fa-list me-2"></i>Guests Management</h5>
+                        <span class="text-white-50 small">@Model.Guests.Count guests • @Model.Guests.Count(g => g.IsAttended) attended</span>
+                    </div>
+                    <div class="guest-list-search">
+                        <i class="fas fa-search" aria-hidden="true"></i>
+                        <input id="guestListSearch" type="search" autocomplete="off" placeholder="Search name or phone" aria-label="Search guests" />
+                    </div>
+                </div>
             </div>
             <div class="card-body">
                 <div class="table-responsive">
-                    <table class="table table-striped align-middle">
+                    <table class="table table-striped align-middle guest-management-table">
                         <thead>
                             <tr>
                                 <th><i class="fas fa-user"></i><span class="d-none d-sm-inline ms-1">Name</span></th>
@@ -131,21 +138,21 @@
                         <tbody>
                         @foreach (var g in Model.Guests)
                         {
-                            <tr data-guest-id="@g.GuestId">
-                                <td>
+                            <tr class="guest-data-row" data-guest-id="@g.GuestId" data-search="@($"{g.Name} {g.PhoneNumber}".ToLowerInvariant())">
+                                <td data-label="Name">
                                     <i class="fas fa-user me-2"></i>@g.Name
                                 </td>
-                                <td>
+                                <td data-label="Phone">
                                     @if (!string.IsNullOrEmpty(g.PhoneNumber))
                                     {
-                                        <span style="color: #ffffff; background: #352e9aff; border: 2px solid #8B5CF6; padding: 5px 12px; border-radius: 8px; font-weight: 700; font-size: 0.9rem; display: inline-block;">@g.PhoneNumber</span>
+                                        <span class="phone-badge">@g.PhoneNumber</span>
                                     }
                                     else
                                     {
                                         <span class="text-white-50">-</span>
                                     }
                                 </td>
-                                <td>
+                                <td data-label="Status">
                                     @if (g.IsAttended)
                                     {
                                         <span class="badge bg-success">
@@ -159,7 +166,7 @@
                                         </span>
                                     }
                                 </td>
-                                <td class="d-none d-md-table-cell">
+                                <td class="d-none d-md-table-cell" data-label="Time">
                                     @if (g.IsAttended)
                                     {
                                         <i class="fas fa-calendar-check me-1"></i>@(g.AttendanceTime.HasValue ? EgyptTime.FromUtc(g.AttendanceTime.Value).ToString("hh:mm tt") : "")
@@ -169,7 +176,7 @@
                                         <span class="text-white-50">-</span>
                                     }
                                 </td>
-                                <td class="text-end">
+                                <td class="text-end guest-row-actions" data-label="Actions">
                                     @if (!g.IsAttended)
                                     {
                                         @if (!User.IsInRole("Senior"))
@@ -208,7 +215,7 @@
                                     }
                                 </td>
                             </tr>
-                            <tr class="collapse" id="editGuest-@g.GuestId">
+                            <tr class="collapse guest-edit-row" id="editGuest-@g.GuestId">
                                 <td colspan="5">
                                     <div class="card vivuqe-card">
                                         <div class="card-body">
@@ -233,6 +240,10 @@
                         }
                         </tbody>
                     </table>
+                </div>
+                <div id="guestSearchEmpty" class="text-center py-4" hidden>
+                    <i class="fas fa-search fa-2x text-white-50 mb-2"></i>
+                    <p class="text-white-50 mb-0">No guests match your search.</p>
                 </div>
                 
                 @if (!Model.Guests.Any())
@@ -281,6 +292,32 @@
     <script>
         // Highlight the ticket selected by search or QR scan.
         document.addEventListener('DOMContentLoaded', function() {
+            const searchInput = document.getElementById('guestListSearch');
+            const guestRows = Array.from(document.querySelectorAll('.guest-data-row'));
+            const emptySearch = document.getElementById('guestSearchEmpty');
+            let searchTimer;
+
+            searchInput?.addEventListener('input', function() {
+                window.clearTimeout(searchTimer);
+                searchTimer = window.setTimeout(() => {
+                    const query = this.value.trim().toLocaleLowerCase();
+                    let visibleCount = 0;
+                    guestRows.forEach(row => {
+                        const visible = !query || (row.dataset.search || '').includes(query);
+                        row.hidden = !visible;
+                        const editRow = row.nextElementSibling;
+                        if (!visible && editRow?.classList.contains('guest-edit-row')) {
+                            editRow.classList.remove('show');
+                            editRow.hidden = true;
+                        } else if (editRow?.classList.contains('guest-edit-row')) {
+                            editRow.hidden = false;
+                        }
+                        if (visible) visibleCount++;
+                    });
+                    if (emptySearch) emptySearch.hidden = visibleCount !== 0;
+                }, 120);
+            });
+
             const urlParams = new URLSearchParams(window.location.search);
             const highlightGuestId = urlParams.get('highlightGuest');
             

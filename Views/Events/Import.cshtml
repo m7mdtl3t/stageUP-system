@@ -28,12 +28,13 @@
                     </div>
                 }
 
-                <div class="rounded-3 p-3 mb-4" style="background: rgba(13, 202, 240, 0.12); border: 1px solid rgba(13, 202, 240, 0.45); color: #f8fafc;">
+                <div class="import-format-panel mb-4">
                     <h6 class="alert-heading fw-bold mb-3"><i class="fas fa-file-import me-2"></i>Choose Import Format</h6>
                     
                     <div class="row g-3">
                         <!-- Option 1: Simple CSV -->
-                        <div class="col-md-6 border-end border-secondary">
+                        <div class="col-md-6">
+                            <section class="import-format-option recommended h-100">
                             <h6 class="text-success"><i class="fas fa-check-circle me-1"></i>Simple (Recommended)</h6>
                             <p class="small text-white-50 mb-2">Best for quick imports. Use the template provided.</p>
                             <ul class="small mb-2 ps-3">
@@ -43,10 +44,12 @@
                             <a href="@Url.Action("DownloadTemplate")" class="btn btn-sm btn-outline-light mt-1">
                                 <i class="fas fa-download me-1"></i>Download CSV Template
                             </a>
+                            </section>
                         </div>
                         
                         <!-- Option 2: Advanced Excel -->
-                        <div class="col-md-6 ps-md-4">
+                        <div class="col-md-6">
+                            <section class="import-format-option h-100">
                             <h6 class="text-primary"><i class="fas fa-database me-1"></i>Advanced (Mixed Excel)</h6>
                             <p class="small text-white-50 mb-2">Add new seniors and add guests to existing seniors in one file.</p>
                             <ul class="small mb-2 ps-3">
@@ -63,6 +66,7 @@
                                     <i class="fas fa-address-book me-1"></i>Download Current Seniors
                                 </a>
                             </div>
+                            </section>
                         </div>
                     </div>
                 </div>
@@ -72,12 +76,12 @@
                     
                     <div class="mb-4">
                         <label class="form-label fw-bold">Select Import File</label>
-                        <input type="file" name="file" class="form-control" accept=".xlsx, .xls, .csv" required />
-                        <div class="form-text text-white-50">Allowed file types: .xlsx, .xls, .csv</div>
+                        <input id="importFile" type="file" name="file" class="form-control" accept=".xlsx, .xls, .csv" required />
+                        <div id="importFileHint" class="form-text text-white-50">Allowed file types: .xlsx, .xls, .csv</div>
                     </div>
 
                     <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-success btn-lg">
+                        <button id="importSubmit" type="submit" class="btn btn-success btn-lg" disabled>
                             <i class="fas fa-upload me-2"></i>Upload and Import
                         </button>
                         <a href="@Url.Action("Details", new { id = ViewBag.EventId })" class="btn btn-outline-secondary">
@@ -89,3 +93,18 @@
         </div>
     </div>
 </div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const fileInput = document.getElementById('importFile');
+            const submitButton = document.getElementById('importSubmit');
+            const hint = document.getElementById('importFileHint');
+            fileInput?.addEventListener('change', () => {
+                const selected = fileInput.files?.[0];
+                submitButton.disabled = !selected;
+                hint.textContent = selected ? `Selected: ${selected.name}` : 'Allowed file types: .xlsx, .xls, .csv';
+            });
+        })();
+    </script>
+}

@@ -28,12 +28,13 @@
                 else
                 {
                     <div class="table-responsive">
-                        <table class="table table-dark table-striped align-middle">
+                        <table class="table table-dark table-striped align-middle responsive-data-table">
                             <thead>
                                 <tr>
                                     <th>Time</th>
                                     <th>Guest Name</th>
                                     <th>Senior (Host)</th>
+                                    <th>Checked In By</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
@@ -41,23 +42,39 @@
                                 @foreach (var g in Model)
                                 {
                                     <tr>
-                                        <td class="text-success fw-bold">
+                                        <td class="text-success fw-bold" data-label="Time">
                                             @(g.AttendanceTime.HasValue ? EgyptTime.FromUtc(g.AttendanceTime.Value).ToString("hh:mm tt") : "")
                                             <div class="small text-muted fw-normal">@(g.AttendanceTime.HasValue ? EgyptTime.FromUtc(g.AttendanceTime.Value).ToString("MMM dd") : "")</div>
                                         </td>
-                                        <td>
+                                        <td data-label="Guest">
                                             <div class="fw-bold">@g.Name</div>
                                             @if (!string.IsNullOrEmpty(g.PhoneNumber))
                                             {
                                                 <div class="small text-white-50">@g.PhoneNumber</div>
                                             }
                                         </td>
-                                        <td>
+                                        <td data-label="Senior">
                                             <a asp-controller="Seniors" asp-action="Details" asp-route-id="@g.SeniorId" class="text-decoration-none text-info">
                                                 <i class="fas fa-user-graduate me-1"></i>@g.SeniorName
                                             </a>
                                         </td>
-                                        <td>
+                                        <td data-label="Checked In By">
+                                            @if (!string.IsNullOrWhiteSpace(g.CheckedInByUsername))
+                                            {
+                                                <div class="fw-bold text-white">
+                                                    <i class="fas fa-user-check me-1 text-success"></i>@g.CheckedInByUsername
+                                                </div>
+                                                @if (!string.IsNullOrWhiteSpace(g.CheckInSource))
+                                                {
+                                                    <div class="small text-white-50">@g.CheckInSource</div>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="text-white-50"><i class="fas fa-minus-circle me-1"></i>Not recorded</span>
+                                            }
+                                        </td>
+                                        <td data-label="Actions">
                                             <a asp-controller="Seniors" asp-action="Details" asp-route-id="@g.SeniorId" asp-route-highlightGuest="@g.GuestId" class="btn btn-sm btn-outline-light">
                                                 <i class="fas fa-search me-1"></i>View
                                             </a>

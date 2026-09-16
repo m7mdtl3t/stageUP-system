@@ -26,6 +26,8 @@ namespace VivuqeQRSystem.Models
         public string? PhoneNumber { get; set; }
         public bool IsAttended { get; set; }
         public DateTime? AttendanceTime { get; set; }
+        public string? CheckedInByUsername { get; set; }
+        public string? CheckInSource { get; set; }
         
         // Linked Senior Info
         public int SeniorId { get; set; }

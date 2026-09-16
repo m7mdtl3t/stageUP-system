@@ -11,6 +11,7 @@ using VivuqeQRSystem.Services;
 using Microsoft.AspNetCore.SignalR;
 using VivuqeQRSystem.Hubs;
 using VivuqeQRSystem.Helpers;
+using System.Security.Claims;
 
 namespace VivuqeQRSystem.Controllers
 {
@@ -142,6 +143,7 @@ namespace VivuqeQRSystem.Controllers
         {
             var senior = await _context.Seniors.FindAsync(id);
             if (senior == null) return NotFound();
+            if (!await CanAccessEventAsync(senior.EventId)) return Forbid();
 
             var publicHost = _configuration["PublicHost"];
             var host = !string.IsNullOrWhiteSpace(publicHost) ? publicHost : $"http://{Request.Host}";
@@ -198,6 +200,28 @@ namespace VivuqeQRSystem.Controllers
                 return RedirectToAction(nameof(Details), new { id = guest.SeniorId, highlightGuest = guestId });
             }
             await _auditService.LogAsync("Mark", "Guest", guest.GuestId.ToString(), $"Marked attendance for guest '{guest.Name}' (Senior ID: {guest.SeniorId})");
+
+            var scannerLog = new ScannerActivityLog
+            {
+                EventId = eventIdForCheckIn,
+                GuestId = guest.GuestId,
+                GuestName = guest.Name,
+                SeniorName = guest.Senior?.Name,
+                Status = "success",
+                Message = "تم تسجيل حضور الجيست يدويًا من صفحة السينيور.",
+                Source = "Senior Details",
+                ScannedByUsername = User.FindFirstValue("FullName") ?? User.Identity?.Name,
+                ScannedAtUtc = checkIn.AttendanceTime ?? DateTime.UtcNow
+            };
+            try
+            {
+                _context.ScannerActivityLogs.Add(scannerLog);
+                await _context.SaveChangesAsync();
+            }
+            catch
+            {
+                _context.Entry(scannerLog).State = EntityState.Detached;
+            }
 
             // Real-time Update
             if (guest.Senior != null)
@@ -402,7 +426,15 @@ namespace VivuqeQRSystem.Controllers
         private async Task<bool> CanAccessEventAsync(int? eventId)
         {
             if (User.IsInRole("Admin")) return true;
-            if (!User.IsInRole("User") && !User.IsInRole("Senior")) return false;
+            if (!eventId.HasValue) return false;
+
+            if (User.IsInRole("User"))
+            {
+                return await _context.Events.AsNoTracking()
+                    .AnyAsync(e => e.EventId == eventId.Value && e.IsActive);
+            }
+
+            if (!User.IsInRole("Senior")) return false;
 
             var username = User.Identity?.Name;
             var assignedEventId = await _context.Users.AsNoTracking()

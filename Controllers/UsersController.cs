@@ -223,6 +223,9 @@ namespace VivuqeQRSystem.Controllers
 
         private static void NormalizePermissions(User user)
         {
+            if (user.Role != "Senior")
+                user.AssignedEventId = null;
+
             if (user.Role == "Admin")
             {
                 user.CanAddFinance = true;

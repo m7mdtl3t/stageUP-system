@@ -4,7 +4,7 @@
     ViewData["Title"] = Model.Name + " - Seniors";
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="event-details-header d-flex justify-content-between align-items-center mb-4 gap-3">
     <div>
         <nav aria-label="breadcrumb">
             <ol class="breadcrumb mb-1">
@@ -27,27 +27,30 @@
         </span>
     </div>
     
-    <div class="d-flex gap-2">
-        <a class="btn btn-outline-secondary" asp-action="Details" asp-route-id="@Model.EventId">
-            <i class="fas fa-sync-alt me-1"></i>Refresh
-        </a>
+    <div class="event-action-bar d-flex gap-2">
         @if (User.IsInRole("Admin"))
         {
-            <a asp-action="Edit" asp-route-id="@Model.EventId" class="btn btn-outline-light">
-                <i class="fas fa-edit me-1"></i>Edit
-            </a>
             <a asp-action="ShareLinks" asp-route-id="@Model.EventId" class="btn btn-success">
                 <i class="fab fa-whatsapp me-1"></i>Share Links
             </a>
-            <a asp-action="Import" asp-route-eventId="@Model.EventId" class="btn btn-outline-info">
+            <a asp-action="Import" asp-route-eventId="@Model.EventId" class="btn btn-primary">
                 <i class="fas fa-file-import me-1"></i>Import
-            </a>
-            <a asp-action="DuplicateGuestPhones" asp-route-id="@Model.EventId" class="btn btn-outline-warning">
-                <i class="fas fa-clone me-1"></i>Duplicate Phones (@(ViewBag.DuplicatePhoneCount ?? 0))
             </a>
             <a class="btn btn-primary" asp-controller="Seniors" asp-action="Create" asp-route-eventId="@Model.EventId">
                 <i class="fas fa-plus me-1"></i>Add Senior
             </a>
+            <div class="dropdown">
+                <button class="btn btn-outline-light dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="fas fa-ellipsis-h me-1"></i>More
+                </button>
+                <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-end shadow">
+                    <li><a asp-action="Edit" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-edit me-2"></i>Edit Event</a></li>
+                    <li><a asp-action="DuplicateGuestPhones" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clone me-2"></i>Duplicate Phones <span class="badge bg-warning text-dark ms-1">@(ViewBag.DuplicatePhoneCount ?? 0)</span></a></li>
+                    <li><a asp-action="Readiness" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clipboard-check me-2"></i>Event Readiness</a></li>
+                    <li><hr class="dropdown-divider" /></li>
+                    <li><a asp-action="Details" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-sync-alt me-2"></i>Refresh</a></li>
+                </ul>
+            </div>
         }
     </div>
 </div>
@@ -56,19 +59,24 @@
     @foreach (var s in Model.Seniors)
     {
         <div class="col">
-            <div class="card h-100 vivuqe-card">
+            <div class="card h-100 vivuqe-card senior-summary-card">
                 <div class="card-body text-center">
                     <div class="mb-3">
                         <i class="fas fa-user-graduate fa-3x text-primary mb-2"></i>
                     </div>
                     <h5 class="card-title">@s.Name</h5>
-                    <p class="card-text mb-3">
-                        <span class="badge vivuqe-badge">
-                            <i class="fas fa-users me-1"></i>Guests: @s.NumberOfGuests
+                    <div class="senior-card-stats d-flex justify-content-center align-items-center gap-4 flex-wrap mb-3">
+                        <span class="d-inline-flex align-items-baseline gap-1">
+                            <strong class="d-inline">@s.Guests.Count</strong>
+                            <small class="d-inline">Guests</small>
                         </span>
-                    </p>
-                    <a class="btn btn-primary btn-sm" asp-controller="Seniors" asp-action="Details" asp-route-id="@s.SeniorId">
-                        <i class="fas fa-eye me-1"></i>View Details
+                        <span class="d-inline-flex align-items-baseline gap-1">
+                            <strong class="d-inline">@s.Guests.Count(g => g.IsAttended)</strong>
+                            <small class="d-inline">Attended</small>
+                        </span>
+                    </div>
+                    <a class="btn btn-primary btn-sm w-100" asp-controller="Seniors" asp-action="Details" asp-route-id="@s.SeniorId">
+                        <i class="fas fa-users-cog me-1"></i>Manage Guests
                     </a>
                 </div>
             </div>

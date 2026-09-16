@@ -104,9 +104,18 @@
                         </div>
                     </a>
 
-                    <a asp-action="Details" asp-route-id="@item.EventId" class="btn btn-outline-primary w-100 mt-2">
-                        <i class="fas fa-users me-1"></i>Manage Seniors
-                    </a>
+                    @if (User.IsInRole("Admin"))
+                    {
+                        <a asp-action="Details" asp-route-id="@item.EventId" class="btn btn-outline-primary w-100 mt-2">
+                            <i class="fas fa-users me-1"></i>Manage Seniors
+                        </a>
+                    }
+                    else
+                    {
+                        <a asp-controller="Scanner" asp-action="Index" asp-route-eventId="@item.EventId" class="btn btn-primary w-100 mt-2">
+                            <i class="fas fa-qrcode me-1"></i>Open Scanner
+                        </a>
+                    }
                 </div>
                 
                 @if (User.IsInRole("Admin"))

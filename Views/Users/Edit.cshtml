@@ -44,12 +44,12 @@
                         <span asp-validation-for="Role" class="text-danger"></span>
                     </div>
 
-                    <div class="mb-4" id="eventSection" style="@(Model.Role == "Admin" ? "display:none;" : "display:block;")">
-                        <label asp-for="AssignedEventId" class="form-label">Assigned Event (Optional)</label>
+                    <div class="mb-4" id="eventSection" style="@(Model.Role == "Senior" ? "display:block;" : "display:none;")">
+                        <label asp-for="AssignedEventId" class="form-label">Senior's Event</label>
                         <select asp-for="AssignedEventId" class="form-select" asp-items="@(new SelectList(ViewBag.Events, "EventId", "Name", Model.AssignedEventId))">
                             <option value="">-- Select Event --</option>
                         </select>
-                        <div class="form-text">Use this when the account should work on one specific event.</div>
+                        <div class="form-text">Only Senior accounts need a specific event. User accounts can access every active event.</div>
                     </div>
 
                     <div class="form-check form-switch mb-4">
@@ -97,7 +97,7 @@
             var checks = document.getElementById('financePermissionChecks');
             var note = document.getElementById('adminPermissionsNote');
             var isAdmin = roleSelect.value === 'Admin';
-            eventSection.style.display = isAdmin ? 'none' : 'block';
+            eventSection.style.display = roleSelect.value === 'Senior' ? 'block' : 'none';
             checks.hidden = isAdmin;
             note.hidden = !isAdmin;
         }

@@ -24,6 +24,7 @@ namespace VivuqeQRSystem.Data
         public DbSet<PollAnswer> PollAnswers { get; set; }
         public DbSet<PollVoteAttempt> PollVoteAttempts { get; set; }
         public DbSet<GuestPhoneCheckIn> GuestPhoneCheckIns { get; set; }
+        public DbSet<ScannerActivityLog> ScannerActivityLogs { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -56,6 +57,18 @@ namespace VivuqeQRSystem.Data
                 entity.Property(e => e.SeniorName).IsRequired().HasMaxLength(200);
                 entity.HasIndex(e => new { e.EventId, e.NormalizedPhone }).IsUnique();
                 entity.HasIndex(e => e.GuestId);
+            });
+
+            modelBuilder.Entity<ScannerActivityLog>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.GuestName).HasMaxLength(200);
+                entity.Property(e => e.SeniorName).HasMaxLength(200);
+                entity.Property(e => e.Status).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.Message).IsRequired().HasMaxLength(300);
+                entity.Property(e => e.Source).IsRequired().HasMaxLength(30);
+                entity.Property(e => e.ScannedByUsername).HasMaxLength(100);
+                entity.HasIndex(e => new { e.EventId, e.ScannedAtUtc });
             });
 
             // Configure Guest entity

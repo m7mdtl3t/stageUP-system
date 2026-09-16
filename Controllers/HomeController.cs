@@ -18,8 +18,20 @@ namespace VivuqeQRSystem.Controllers
         public async Task<IActionResult> Index()
         {
             // Get active event(s)
-            var activeEvent = await _context.Events
-                .Where(e => e.IsActive)
+            var eventQuery = _context.Events
+                .Where(e => e.IsActive);
+
+            if (User.IsInRole("Senior"))
+            {
+                var username = User.Identity?.Name;
+                var assignedEventId = await _context.Users.AsNoTracking()
+                    .Where(u => u.Username == username)
+                    .Select(u => u.AssignedEventId)
+                    .SingleOrDefaultAsync();
+                eventQuery = eventQuery.Where(e => assignedEventId.HasValue && e.EventId == assignedEventId.Value);
+            }
+
+            var activeEvent = await eventQuery
                 .Include(e => e.Seniors)
                     .ThenInclude(s => s.Guests)
                 .FirstOrDefaultAsync();

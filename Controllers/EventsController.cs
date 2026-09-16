@@ -34,17 +34,25 @@ namespace VivuqeQRSystem.Controllers
         }
 
         // GET: Events (Dashboard)
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,User")]
         public async Task<IActionResult> Index()
         {
-            var events = await _context.Events
+            IQueryable<Event> eventsQuery = _context.Events
                 .Include(e => e.Seniors)
                 .ThenInclude(s => s.Guests)
-                .AsNoTracking()
-                .ToListAsync();
+                .AsNoTracking();
+
+            if (!User.IsInRole("Admin"))
+            {
+                eventsQuery = eventsQuery.Where(e => e.IsActive);
+            }
+
+            var events = await eventsQuery.ToListAsync();
             
             // Check for legacy data (Seniors without EventId)
-            var legacyCount = await _context.Seniors.CountAsync(s => s.EventId == null);
+            var legacyCount = User.IsInRole("Admin")
+                ? await _context.Seniors.CountAsync(s => s.EventId == null)
+                : 0;
             ViewBag.LegacyCount = legacyCount;
 
             return View(events);
@@ -55,8 +63,8 @@ namespace VivuqeQRSystem.Controllers
         {
             if (id == null) return NotFound();
 
-            // Non-admin users can only view their assigned event.
-            if (!User.IsInRole("Admin"))
+            // Senior accounts stay limited to their assigned event. Staff users can view any active event.
+            if (!User.IsInRole("Admin") && !User.IsInRole("User"))
             {
                 var username = User.Identity?.Name;
                 var user = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == username);
@@ -73,6 +81,7 @@ namespace VivuqeQRSystem.Controllers
                 .FirstOrDefaultAsync(m => m.EventId == id);
 
             if (@event == null) return NotFound();
+            if (!User.IsInRole("Admin") && !@event.IsActive) return Forbid();
 
             ViewBag.DuplicatePhoneCount = @event.Seniors
                 .SelectMany(s => s.Guests)
@@ -144,6 +153,91 @@ namespace VivuqeQRSystem.Controllers
                 EventName = eventInfo.Name,
                 Groups = groups
             });
+        }
+
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> Readiness(int id)
+        {
+            var eventInfo = await _context.Events.AsNoTracking()
+                .Where(e => e.EventId == id)
+                .Select(e => new { e.EventId, e.Name, e.IsActive })
+                .SingleOrDefaultAsync();
+            if (eventInfo == null) return NotFound();
+
+            var guests = await _context.Guests.AsNoTracking()
+                .Where(g => g.Senior!.EventId == id)
+                .Select(g => new
+                {
+                    g.GuestId,
+                    GuestName = g.Name,
+                    g.PhoneNumber,
+                    g.NormalizedPhone,
+                    g.TicketToken,
+                    g.SeniorId,
+                    SeniorName = g.Senior!.Name
+                })
+                .ToListAsync();
+
+            var phones = guests
+                .Select(g => PhoneNumberNormalizer.NormalizeForCheckIn(g.NormalizedPhone ?? g.PhoneNumber))
+                .Where(phone => !string.IsNullOrEmpty(phone))
+                .ToList();
+            var duplicateGroups = phones.GroupBy(phone => phone!).Where(group => group.Count() > 1).ToList();
+            var missingPhones = guests
+                .Where(g => string.IsNullOrEmpty(PhoneNumberNormalizer.NormalizeForCheckIn(g.NormalizedPhone ?? g.PhoneNumber)))
+                .OrderBy(g => g.SeniorName)
+                .ThenBy(g => g.GuestName)
+                .Select(g => new EventReadinessGuestItem
+                {
+                    GuestId = g.GuestId,
+                    GuestName = g.GuestName,
+                    SeniorId = g.SeniorId,
+                    SeniorName = g.SeniorName
+                })
+                .ToList();
+            var missingTokens = guests.Count(g => string.IsNullOrWhiteSpace(g.TicketToken));
+
+            return View(new EventReadinessViewModel
+            {
+                EventId = eventInfo.EventId,
+                EventName = eventInfo.Name,
+                IsActive = eventInfo.IsActive,
+                TotalGuests = guests.Count,
+                ReadyTickets = guests.Count - missingTokens,
+                MissingTicketTokens = missingTokens,
+                GuestsWithoutPhones = missingPhones.Count,
+                DuplicatePhoneNumbers = duplicateGroups.Count,
+                GuestsAffectedByDuplicatePhones = duplicateGroups.Sum(group => group.Count()),
+                GuestsMissingPhones = missingPhones
+            });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> GenerateMissingGuestTokens(int id)
+        {
+            if (!await _context.Events.AsNoTracking().AnyAsync(e => e.EventId == id))
+                return NotFound();
+
+            var guests = await _context.Guests
+                .Where(g => g.Senior!.EventId == id && (g.TicketToken == null || g.TicketToken == string.Empty))
+                .ToListAsync();
+
+            foreach (var guest in guests)
+                guest.TicketToken = Guid.NewGuid().ToString("N");
+
+            await _context.SaveChangesAsync();
+            await _auditService.LogAsync(
+                "Update",
+                "Event",
+                id.ToString(),
+                $"Generated {guests.Count} missing guest ticket token(s)");
+
+            TempData["SuccessMessage"] = guests.Count == 0
+                ? "All guest tickets were already ready."
+                : $"Generated {guests.Count} missing ticket(s).";
+            return RedirectToAction(nameof(Readiness), new { id });
         }
 
         // GET: Events/Create
@@ -402,7 +496,7 @@ namespace VivuqeQRSystem.Controllers
         }
 
         // GET: Events/AttendanceList/5
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = "Admin,User")]
         public async Task<IActionResult> AttendanceList(int id)
         {
             var @event = await _context.Events
@@ -411,6 +505,7 @@ namespace VivuqeQRSystem.Controllers
                 .FirstOrDefaultAsync(e => e.EventId == id);
 
             if (@event == null) return NotFound();
+            if (!User.IsInRole("Admin") && !@event.IsActive) return Forbid();
 
             var attendedGuests = @event.Seniors
                 .SelectMany(s => s.Guests)
@@ -426,6 +521,58 @@ namespace VivuqeQRSystem.Controllers
                     PhoneNumber = g.PhoneNumber
                 })
                 .ToList();
+
+            var attendedGuestIds = attendedGuests.Select(g => g.GuestId).ToList();
+            var latestCheckIns = await _context.ScannerActivityLogs.AsNoTracking()
+                .Where(log => log.EventId == id
+                    && log.Status == "success"
+                    && log.GuestId.HasValue
+                    && attendedGuestIds.Contains(log.GuestId.Value))
+                .OrderByDescending(log => log.ScannedAtUtc)
+                .ToListAsync();
+            var latestCheckInByGuest = latestCheckIns
+                .GroupBy(log => log.GuestId!.Value)
+                .ToDictionary(group => group.Key, group => group.First());
+
+            foreach (var guest in attendedGuests)
+            {
+                if (latestCheckInByGuest.TryGetValue(guest.GuestId, out var checkInLog))
+                {
+                    guest.CheckedInByUsername = checkInLog.ScannedByUsername;
+                    guest.CheckInSource = checkInLog.Source;
+                }
+            }
+
+            // Older check-ins predate ScannerActivityLogs, but the existing audit log
+            // can still identify the operator for most of them.
+            var guestsWithoutOperator = attendedGuests
+                .Where(g => string.IsNullOrWhiteSpace(g.CheckedInByUsername))
+                .Select(g => g.GuestId.ToString(CultureInfo.InvariantCulture))
+                .ToList();
+            if (guestsWithoutOperator.Count > 0)
+            {
+                var olderAuditEntries = await _context.AuditLogs.AsNoTracking()
+                    .Where(log => log.EntityName == "Guest"
+                        && log.Action == "Mark"
+                        && guestsWithoutOperator.Contains(log.EntityId))
+                    .OrderByDescending(log => log.Timestamp)
+                    .ToListAsync();
+                var latestAuditByGuest = olderAuditEntries
+                    .GroupBy(log => log.EntityId)
+                    .ToDictionary(group => group.Key, group => group.First());
+
+                foreach (var guest in attendedGuests.Where(g => string.IsNullOrWhiteSpace(g.CheckedInByUsername)))
+                {
+                    var guestIdText = guest.GuestId.ToString(CultureInfo.InvariantCulture);
+                    if (latestAuditByGuest.TryGetValue(guestIdText, out var auditLog))
+                    {
+                        guest.CheckedInByUsername = auditLog.Username;
+                        guest.CheckInSource = auditLog.Details.Contains("Scanner", StringComparison.OrdinalIgnoreCase)
+                            ? "QR Scanner"
+                            : "Attendance Management";
+                    }
+                }
+            }
 
             ViewBag.EventName = @event.Name;
             ViewBag.EventId = @event.EventId;

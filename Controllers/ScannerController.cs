@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using VivuqeQRSystem.Data;
+using VivuqeQRSystem.Helpers;
 using VivuqeQRSystem.Hubs;
+using VivuqeQRSystem.Models;
 using VivuqeQRSystem.Services;
 
 namespace VivuqeQRSystem.Controllers
@@ -37,12 +39,7 @@ namespace VivuqeQRSystem.Controllers
 
             if (!User.IsInRole("Admin"))
             {
-                var assignedEventId = await GetAssignedEventIdAsync();
-                if (!assignedEventId.HasValue)
-                    return Forbid();
-
-                eventsQuery = eventsQuery.Where(e => e.EventId == assignedEventId.Value);
-                eventId = assignedEventId.Value;
+                eventsQuery = eventsQuery.Where(e => e.IsActive);
             }
 
             var events = await eventsQuery
@@ -85,6 +82,101 @@ namespace VivuqeQRSystem.Controllers
             return Json(new { total, attended });
         }
 
+        [HttpGet]
+        public async Task<IActionResult> RecentActivity(int eventId, int take = 10)
+        {
+            if (!await CanAccessEventAsync(eventId))
+                return Forbid();
+
+            take = take >= 20 ? 20 : 10;
+            var items = await _context.ScannerActivityLogs.AsNoTracking()
+                .Where(log => log.EventId == eventId)
+                .OrderByDescending(log => log.ScannedAtUtc)
+                .Take(take)
+                .Select(log => new
+                {
+                    log.Id,
+                    log.GuestName,
+                    log.SeniorName,
+                    log.Status,
+                    log.Message,
+                    log.Source,
+                    scannedAt = ToUtcIsoString(log.ScannedAtUtc)
+                })
+                .ToListAsync();
+
+            return Json(items);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> SearchGuests(int eventId, string? query)
+        {
+            if (!await CanAccessEventAsync(eventId))
+                return Forbid();
+
+            var term = query?.Trim();
+            if (string.IsNullOrWhiteSpace(term) || term.Length < 2)
+                return Json(Array.Empty<object>());
+
+            var phoneTerm = new string(term.Where(char.IsDigit).ToArray());
+            var guests = await _context.Guests.AsNoTracking()
+                .Where(g => g.Senior!.EventId == eventId)
+                .Select(g => new
+                {
+                    g.GuestId,
+                    GuestName = g.Name,
+                    g.PhoneNumber,
+                    g.NormalizedPhone,
+                    g.IsAttended,
+                    g.AttendanceTime,
+                    SeniorName = g.Senior!.Name
+                })
+                .ToListAsync();
+
+            var matches = guests
+                .Select(g => new
+                {
+                    Guest = g,
+                    Phone = PhoneNumberNormalizer.NormalizeForCheckIn(g.NormalizedPhone ?? g.PhoneNumber)
+                })
+                .Where(x =>
+                    x.Guest.GuestName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || x.Guest.SeniorName.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || (phoneTerm.Length >= 2 && (x.Phone?.Contains(phoneTerm, StringComparison.Ordinal) ?? false)))
+                .OrderBy(x => x.Guest.GuestName)
+                .Take(20)
+                .ToList();
+
+            var phones = matches
+                .Select(x => x.Phone)
+                .Where(phone => !string.IsNullOrEmpty(phone))
+                .Distinct()
+                .ToList();
+            var claims = await _context.GuestPhoneCheckIns.AsNoTracking()
+                .Where(c => c.EventId == eventId && phones.Contains(c.NormalizedPhone))
+                .ToDictionaryAsync(c => c.NormalizedPhone);
+
+            return Json(matches.Select(x =>
+            {
+                claims.TryGetValue(x.Phone ?? string.Empty, out var claim);
+                var phoneUsedByAnotherGuest = claim != null && claim.GuestId != x.Guest.GuestId;
+                var phoneDigits = new string((x.Guest.PhoneNumber ?? x.Phone ?? string.Empty).Where(char.IsDigit).ToArray());
+                return new
+                {
+                    guestId = x.Guest.GuestId,
+                    guestName = x.Guest.GuestName,
+                    seniorName = x.Guest.SeniorName,
+                    phoneLast4 = phoneDigits.Length > 4 ? phoneDigits[^4..] : phoneDigits,
+                    isAttended = x.Guest.IsAttended,
+                    attendanceTime = ToUtcIsoString(x.Guest.AttendanceTime),
+                    phoneAlreadyUsed = phoneUsedByAnotherGuest,
+                    previousGuestName = phoneUsedByAnotherGuest ? claim!.GuestName : null,
+                    previousSeniorName = phoneUsedByAnotherGuest ? claim!.SeniorName : null,
+                    previousAttendanceTime = phoneUsedByAnotherGuest ? ToUtcIsoString(claim!.CheckedInAtUtc) : null
+                };
+            }));
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> CheckIn([FromBody] ScannerCheckInRequest request)
@@ -94,7 +186,7 @@ namespace VivuqeQRSystem.Controllers
 
             var token = ExtractToken(request.Code);
             if (token == null)
-                return Json(Result("invalid", "الكود المقروء ليس تذكرة صالحة."));
+                return await LogAndResultAsync(request.EventId.Value, "QR", "invalid", "الكود المقروء ليس تذكرة صالحة.");
 
             var guest = await _context.Guests
                 .Include(g => g.Senior)
@@ -103,43 +195,48 @@ namespace VivuqeQRSystem.Controllers
                 .FirstOrDefaultAsync(g => g.TicketToken == token);
 
             if (guest?.Senior?.Event == null)
-                return Json(Result("invalid", "التذكرة غير موجودة في النظام."));
+                return await LogAndResultAsync(request.EventId.Value, "QR", "invalid", "التذكرة غير موجودة في النظام.");
 
             var eventId = guest.Senior.EventId;
             if (!eventId.HasValue || eventId.Value != request.EventId.Value)
-                return Json(Result("wrong_event", "هذه التذكرة لا تخص الفعالية الحالية."));
+                return await LogAndResultAsync(request.EventId.Value, "QR", "wrong_event", "هذه التذكرة لا تخص الفعالية الحالية.", guest);
 
             if (!guest.Senior.Event.IsActive)
-                return Json(Result("inactive", "تسجيل الدخول متوقف لهذه الفعالية."));
+                return await LogAndResultAsync(request.EventId.Value, "QR", "inactive", "تسجيل الدخول متوقف لهذه الفعالية.", guest);
 
             if (guest.IsAttended)
-                return Json(Result(
+                return await LogAndResultAsync(
+                    request.EventId.Value,
+                    "QR",
                     "already_used",
                     "تم تسجيل دخول هذه التذكرة من قبل.",
-                    guest.Name,
-                    guest.Senior.Name,
-                    guest.AttendanceTime));
+                    guest,
+                    guest.AttendanceTime);
 
             var checkIn = await _checkInService.TryCheckInAsync(guest, eventId.Value);
             if (checkIn.Status == GuestCheckInStatus.TicketAlreadyUsed)
             {
-                return Json(Result(
+                return await LogAndResultAsync(
+                    request.EventId.Value,
+                    "QR",
                     "already_used",
                     "تم تسجيل دخول هذه التذكرة من قبل.",
-                    guest.Name,
-                    guest.Senior.Name,
-                    checkIn.AttendanceTime));
+                    guest,
+                    checkIn.AttendanceTime);
             }
 
             if (checkIn.Status == GuestCheckInStatus.PhoneAlreadyUsed)
             {
                 var previous = checkIn.ExistingPhoneCheckIn!;
-                return Json(Result(
+                return await LogAndResultAsync(
+                    request.EventId.Value,
+                    "QR",
                     "phone_already_used",
                     $"رقم الموبايل ده دخل قبل كده من عند السينيور {previous.SeniorName}.",
-                    previous.GuestName,
-                    previous.SeniorName,
-                    previous.CheckedInAtUtc));
+                    guest,
+                    previous.CheckedInAtUtc,
+                    resultGuestName: previous.GuestName,
+                    resultSeniorName: previous.SeniorName);
             }
 
             var checkedInAt = checkIn.AttendanceTime!.Value;
@@ -169,34 +266,142 @@ namespace VivuqeQRSystem.Controllers
                 "Just now",
                 guest.Senior.Event.Name);
 
-            return Json(Result(
+            return await LogAndResultAsync(
+                request.EventId.Value,
+                "QR",
                 "success",
                 "تم تسجيل حضور الضيف بنجاح.",
-                guest.Name,
-                guest.Senior.Name,
+                guest,
                 checkedInAt,
-                currentCount));
+                currentCount);
         }
 
-        private async Task<int?> GetAssignedEventIdAsync()
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ManualCheckIn([FromBody] ScannerManualCheckInRequest request)
         {
-            var idValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (!int.TryParse(idValue, out var userId))
-                return null;
+            if (!request.EventId.HasValue || !await CanAccessEventAsync(request.EventId.Value))
+                return Json(Result("wrong_event", "هذه الفعالية غير متاحة لهذا الحساب."));
 
-            return await _context.Users.AsNoTracking()
-                .Where(u => u.Id == userId)
-                .Select(u => u.AssignedEventId)
-                .SingleOrDefaultAsync();
+            var guest = await _context.Guests
+                .Include(g => g.Senior)
+                .ThenInclude(s => s!.Event)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(g => g.GuestId == request.GuestId);
+
+            if (guest?.Senior?.Event == null)
+                return await LogAndResultAsync(request.EventId.Value, "Manual Search", "invalid", "الجيست غير موجود في النظام.");
+
+            var eventId = guest.Senior.EventId;
+            if (!eventId.HasValue || eventId.Value != request.EventId.Value)
+                return await LogAndResultAsync(request.EventId.Value, "Manual Search", "wrong_event", "الجيست لا يخص الفعالية الحالية.", guest);
+
+            if (!guest.Senior.Event.IsActive)
+                return await LogAndResultAsync(request.EventId.Value, "Manual Search", "inactive", "تسجيل الدخول متوقف لهذه الفعالية.", guest);
+
+            var checkIn = await _checkInService.TryCheckInAsync(guest, eventId.Value);
+            if (checkIn.Status == GuestCheckInStatus.TicketAlreadyUsed)
+            {
+                return await LogAndResultAsync(
+                    request.EventId.Value,
+                    "Manual Search",
+                    "already_used",
+                    "تم تسجيل دخول هذا الجيست من قبل.",
+                    guest,
+                    checkIn.AttendanceTime);
+            }
+
+            if (checkIn.Status == GuestCheckInStatus.PhoneAlreadyUsed)
+            {
+                var previous = checkIn.ExistingPhoneCheckIn!;
+                return await LogAndResultAsync(
+                    request.EventId.Value,
+                    "Manual Search",
+                    "phone_already_used",
+                    $"رقم الموبايل ده دخل قبل كده من عند السينيور {previous.SeniorName}.",
+                    guest,
+                    previous.CheckedInAtUtc,
+                    resultGuestName: previous.GuestName,
+                    resultSeniorName: previous.SeniorName);
+            }
+
+            var checkedInAt = checkIn.AttendanceTime!.Value;
+            await _auditService.LogAsync(
+                "Mark",
+                "Guest",
+                guest.GuestId.ToString(),
+                $"Manual scanner check-in for guest '{guest.Name}' (Senior ID: {guest.SeniorId})");
+
+            var currentCount = await _context.Guests
+                .CountAsync(g => g.Senior!.EventId == eventId.Value && g.IsAttended);
+
+            await _hubContext.Clients.Group(eventId.Value.ToString()).SendAsync(
+                "ReceiveAttendanceUpdate", currentCount, eventId.Value, guest.Name, "Just now", guest.Senior.Event.Name);
+            await _hubContext.Clients.Group("GlobalMonitor").SendAsync(
+                "ReceiveAttendanceUpdate", currentCount, eventId.Value, guest.Name, "Just now", guest.Senior.Event.Name);
+
+            return await LogAndResultAsync(
+                request.EventId.Value,
+                "Manual Search",
+                "success",
+                "تم تسجيل حضور الجيست يدويًا بنجاح.",
+                guest,
+                checkedInAt,
+                currentCount);
+        }
+
+        private async Task<JsonResult> LogAndResultAsync(
+            int eventId,
+            string source,
+            string status,
+            string message,
+            Guest? guest = null,
+            DateTime? attendanceTime = null,
+            int? attendedCount = null,
+            string? resultGuestName = null,
+            string? resultSeniorName = null)
+        {
+            var log = new ScannerActivityLog
+            {
+                EventId = eventId,
+                GuestId = guest?.GuestId,
+                GuestName = guest?.Name,
+                SeniorName = guest?.Senior?.Name,
+                Status = status,
+                Message = message,
+                Source = source,
+                ScannedByUsername = User.FindFirstValue("FullName") ?? User.Identity?.Name,
+                ScannedAtUtc = DateTime.UtcNow
+            };
+
+            try
+            {
+                _context.ScannerActivityLogs.Add(log);
+                await _context.SaveChangesAsync();
+            }
+            catch
+            {
+                _context.Entry(log).State = EntityState.Detached;
+            }
+
+            return Json(Result(
+                status,
+                message,
+                resultGuestName ?? guest?.Name,
+                resultSeniorName ?? guest?.Senior?.Name,
+                attendanceTime,
+                attendedCount));
         }
 
         private async Task<bool> CanAccessEventAsync(int eventId)
         {
             if (User.IsInRole("Admin"))
                 return true;
+            if (!User.IsInRole("User"))
+                return false;
 
-            var assignedEventId = await GetAssignedEventIdAsync();
-            return assignedEventId.HasValue && assignedEventId.Value == eventId;
+            return await _context.Events.AsNoTracking()
+                .AnyAsync(e => e.EventId == eventId && e.IsActive);
         }
 
         private static string? ExtractToken(string? value)
@@ -260,6 +465,12 @@ namespace VivuqeQRSystem.Controllers
     public sealed class ScannerCheckInRequest
     {
         public string? Code { get; set; }
+        public int? EventId { get; set; }
+    }
+
+    public sealed class ScannerManualCheckInRequest
+    {
+        public int GuestId { get; set; }
         public int? EventId { get; set; }
     }
 

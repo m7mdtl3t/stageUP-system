@@ -1,0 +1,110 @@
+@model VivuqeQRSystem.Models.EventReadinessViewModel
+@{
+    ViewData["Title"] = $"Event Readiness - {Model.EventName}";
+    var ready = Model.Status == VivuqeQRSystem.Models.EventReadinessStatus.Ready;
+    var warning = Model.Status == VivuqeQRSystem.Models.EventReadinessStatus.ReadyWithWarnings;
+    var bannerClass = ready ? "border-success bg-success" : warning ? "border-warning bg-warning" : "border-danger bg-danger";
+    var bannerIcon = ready ? "fa-check-circle" : warning ? "fa-exclamation-triangle" : "fa-times-circle";
+    var bannerTitle = ready ? "Ready for Check-in" : warning ? "Ready with Warnings" : "Not Ready";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <a asp-action="Details" asp-route-id="@Model.EventId" class="text-white-50 text-decoration-none">
+            <i class="fas fa-arrow-left me-1"></i>Back to Event
+        </a>
+        <h2 class="mt-2 mb-0"><i class="fas fa-clipboard-check me-2"></i>Event Readiness</h2>
+        <p class="text-white-50 mb-0">@Model.EventName</p>
+    </div>
+    <a asp-controller="Scanner" asp-action="Index" asp-route-eventId="@Model.EventId" class="btn btn-primary">
+        <i class="fas fa-qrcode me-1"></i>Open Scanner
+    </a>
+</div>
+
+@if (TempData["SuccessMessage"] is string successMessage)
+{
+    <div class="alert alert-success">@successMessage</div>
+}
+
+<div class="card @bannerClass text-white mb-4 shadow">
+    <div class="card-body d-flex align-items-center gap-3 py-4">
+        <i class="fas @bannerIcon fa-3x"></i>
+        <div>
+            <h3 class="mb-1">@bannerTitle</h3>
+            <p class="mb-0">
+                @(ready ? "The event data is ready and the scanner can accept tickets." :
+                  warning ? "The scanner can work, but review the warnings below before opening the gate." :
+                  "Fix the blocking items below before relying on the scanner.")
+            </p>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3"><div class="card vivuqe-card h-100"><div class="card-body"><div class="text-white-50">Total Guests</div><div class="display-6 fw-bold">@Model.TotalGuests</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card vivuqe-card h-100"><div class="card-body"><div class="text-white-50">Ready Tickets</div><div class="display-6 fw-bold text-success">@Model.ReadyTickets</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card vivuqe-card h-100"><div class="card-body"><div class="text-white-50">Missing Phones</div><div class="display-6 fw-bold @(Model.GuestsWithoutPhones > 0 ? "text-warning" : "text-success")">@Model.GuestsWithoutPhones</div></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card vivuqe-card h-100"><div class="card-body"><div class="text-white-50">Duplicate Phones</div><div class="display-6 fw-bold @(Model.DuplicatePhoneNumbers > 0 ? "text-warning" : "text-success")">@Model.DuplicatePhoneNumbers</div></div></div></div>
+</div>
+
+<div class="card vivuqe-card mb-3">
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h5 class="mb-1"><i class="fas fa-power-off me-2"></i>Event Status</h5>
+            <span class="badge @(Model.IsActive ? "bg-success" : "bg-danger")">@(Model.IsActive ? "Active" : "Inactive")</span>
+            @if (!Model.IsActive) { <span class="text-warning ms-2">The scanner will reject every ticket while the event is inactive.</span> }
+        </div>
+        @if (!Model.IsActive) { <a asp-action="Edit" asp-route-id="@Model.EventId" class="btn btn-outline-warning">Activate Event</a> }
+    </div>
+</div>
+
+<div class="card vivuqe-card mb-3">
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h5 class="mb-1"><i class="fas fa-ticket-alt me-2"></i>Ticket Tokens</h5>
+            <span class="@(Model.MissingTicketTokens > 0 ? "text-danger" : "text-success")">
+                @(Model.MissingTicketTokens > 0 ? $"{Model.MissingTicketTokens} guest(s) do not have a valid ticket yet." : "Every guest has a ticket token.")
+            </span>
+        </div>
+        @if (Model.MissingTicketTokens > 0)
+        {
+            <form asp-action="GenerateMissingGuestTokens" asp-route-id="@Model.EventId" method="post">
+                <button class="btn btn-danger" type="submit"><i class="fas fa-magic me-1"></i>Generate Missing Tickets</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="card vivuqe-card mb-3">
+    <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h5 class="mb-1"><i class="fas fa-clone me-2"></i>Duplicate Phone Numbers</h5>
+            <span class="@(Model.DuplicatePhoneNumbers > 0 ? "text-warning" : "text-success")">
+                @(Model.DuplicatePhoneNumbers > 0 ? $"{Model.DuplicatePhoneNumbers} number(s) are shared by {Model.GuestsAffectedByDuplicatePhones} guest records." : "No duplicate phone numbers found.")
+            </span>
+        </div>
+        @if (Model.DuplicatePhoneNumbers > 0) { <a asp-action="DuplicateGuestPhones" asp-route-id="@Model.EventId" class="btn btn-outline-warning">View Duplicates</a> }
+    </div>
+</div>
+
+@if (Model.GuestsMissingPhones.Count > 0)
+{
+    <div class="card vivuqe-card">
+        <div class="card-header"><h5 class="mb-0"><i class="fas fa-phone-slash me-2"></i>Guests Without Phone Numbers</h5></div>
+        <div class="table-responsive">
+            <table class="table table-dark table-hover mb-0 align-middle">
+                <thead><tr><th>Guest</th><th>Senior</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var guest in Model.GuestsMissingPhones)
+                {
+                    <tr>
+                        <td>@guest.GuestName</td>
+                        <td>@guest.SeniorName</td>
+                        <td class="text-end"><a asp-controller="Seniors" asp-action="Details" asp-route-id="@guest.SeniorId" class="btn btn-sm btn-outline-light">Open Senior</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
