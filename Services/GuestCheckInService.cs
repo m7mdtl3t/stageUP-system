@@ -28,6 +28,9 @@ public sealed class GuestCheckInService : IGuestCheckInService
         var checkedInAt = DateTime.UtcNow;
         var normalizedPhone = PhoneNumberNormalizer.NormalizeForCheckIn(guest.NormalizedPhone ?? guest.PhoneNumber);
 
+        if (!PhoneNumberNormalizer.IsValidForCheckIn(normalizedPhone))
+            normalizedPhone = null;
+
         if (string.IsNullOrEmpty(normalizedPhone))
             return await MarkTicketOnlyAsync(guest.GuestId, checkedInAt);
 
@@ -73,6 +76,8 @@ public sealed class GuestCheckInService : IGuestCheckInService
     public async Task UnmarkAsync(Guest guest, int eventId)
     {
         var normalizedPhone = PhoneNumberNormalizer.NormalizeForCheckIn(guest.NormalizedPhone ?? guest.PhoneNumber);
+        if (!PhoneNumberNormalizer.IsValidForCheckIn(normalizedPhone))
+            normalizedPhone = null;
         await using var transaction = await _context.Database.BeginTransactionAsync();
 
         await _context.Guests

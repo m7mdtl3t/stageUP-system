@@ -7,7 +7,7 @@ public static class QuickGuestListParser
 {
     // Accept numbers before or after a name, including +20 and spaces inside a number.
     private static readonly Regex PhonePattern = new(
-        @"(?<!\d)\+?\d(?:[\s\u00a0]*\d){8,14}(?!\d)",
+        @"(?<!\d)\+?\d(?:[\s\u00a0]*\d){5,14}(?!\d)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(250));
 
@@ -100,17 +100,17 @@ public static class QuickGuestListParser
                 row.Error ??= "Guest name is too long (maximum 200 characters).";
             else if (row.Phone == null)
                 row.Warning = "No phone number. The guest can still be added.";
-            else if (row.Phone.StartsWith("20", StringComparison.Ordinal) && row.Phone.Length != 12)
-                row.Error ??= "Egyptian mobile number is too short or too long.";
-            else if (!PhoneNumberNormalizer.IsValid(row.Phone))
-                row.Error ??= "Phone number is too short or too long.";
+            else if (!PhoneNumberNormalizer.IsValidForCheckIn(row.Phone))
+                row.Warning = "Phone number looks incomplete or invalid. Add now and correct it before sending.";
         }
 
         foreach (var group in rows.Where(row => row.Phone != null && row.Error == null)
                      .GroupBy(row => row.Phone).Where(group => group.Count() > 1))
         {
             foreach (var row in group)
-                row.Warning = "Repeated phone in this pasted list. Review if intentional.";
+                row.Warning = string.IsNullOrEmpty(row.Warning)
+                    ? "Repeated phone in this pasted list. Review if intentional."
+                    : row.Warning + " Repeated phone in this pasted list. Review if intentional.";
         }
 
         return rows;

@@ -6,7 +6,6 @@ public sealed class QuickGuestImportViewModel
     public string EventName { get; set; } = string.Empty;
     public int? SeniorId { get; set; }
     public string RawText { get; set; } = string.Empty;
-    public bool AllowGuestsWithoutPhone { get; set; }
     public string? PreviewFingerprint { get; set; }
     public bool IsPreview { get; set; }
     public List<QuickGuestImportSenior> Seniors { get; set; } = new();

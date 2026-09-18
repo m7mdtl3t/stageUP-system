@@ -27,6 +27,11 @@ public static class PhoneNumberNormalizer
 
     public static bool IsValid(string normalized) => normalized.Length is >= 10 and <= 15;
 
+    public static bool IsValidForCheckIn(string? normalized) =>
+        !string.IsNullOrEmpty(normalized)
+        && IsValid(normalized)
+        && (!normalized.StartsWith("20", StringComparison.Ordinal) || normalized.Length == 12);
+
     public static string? NormalizeForCheckIn(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;

@@ -52,16 +52,13 @@ public sealed class QuickGuestImportController : Controller
                 model.Errors.Add("No guests were found in the message.");
             if (model.Rows.Count > 1_000)
                 model.Errors.Add("Import up to 1,000 guests at a time.");
-            var missingPhones = model.Rows.Count(row => row.Phone == null && row.Error == null);
-            if (missingPhones > 0 && !model.AllowGuestsWithoutPhone)
-                model.Errors.Add($"{missingPhones} name(s) have no phone. Add their numbers or explicitly allow guests without phones.");
         }
 
         model.IsPreview = model.Rows.Count > 0;
         if (model.Errors.Count > 0 || model.Rows.Any(row => row.Error != null))
             return View("Index", model);
 
-        var fingerprint = GetFingerprint(model.EventId, model.SeniorId!.Value, model.AllowGuestsWithoutPhone, model.RawText);
+        var fingerprint = GetFingerprint(model.EventId, model.SeniorId!.Value, model.RawText);
         if (!string.Equals(command, "save", StringComparison.OrdinalIgnoreCase))
         {
             model.PreviewFingerprint = fingerprint;
@@ -92,7 +89,7 @@ public sealed class QuickGuestImportController : Controller
         {
             Name = row.Name,
             PhoneNumber = row.Phone,
-            NormalizedPhone = row.Phone,
+            NormalizedPhone = PhoneNumberNormalizer.IsValidForCheckIn(row.Phone) ? row.Phone : null,
             SeniorId = senior.SeniorId,
             TicketToken = Guid.NewGuid().ToString("N")
         }));
@@ -123,9 +120,9 @@ public sealed class QuickGuestImportController : Controller
         return true;
     }
 
-    private static string GetFingerprint(int eventId, int seniorId, bool allowGuestsWithoutPhone, string text)
+    private static string GetFingerprint(int eventId, int seniorId, string text)
     {
-        var bytes = Encoding.UTF8.GetBytes($"{eventId}\n{seniorId}\n{allowGuestsWithoutPhone}\n{text}");
+        var bytes = Encoding.UTF8.GetBytes($"{eventId}\n{seniorId}\n{text}");
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
 }
