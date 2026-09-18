@@ -30,6 +30,11 @@
     <div class="event-action-bar d-flex gap-2">
         @if (User.IsInRole("Admin"))
         {
+            <form asp-controller="GuestQrExport" asp-action="Export" asp-route-eventId="@Model.EventId" method="post" class="d-inline">
+                <button type="submit" class="btn btn-outline-light">
+                    <i class="fas fa-qrcode me-1"></i>Download Guest QRs
+                </button>
+            </form>
             <a asp-action="ShareLinks" asp-route-id="@Model.EventId" class="btn btn-success">
                 <i class="fab fa-whatsapp me-1"></i>Share Links
             </a>
@@ -47,6 +52,7 @@
                     <li><a asp-action="Edit" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-edit me-2"></i>Edit Event</a></li>
                     <li><a asp-action="DuplicateGuestPhones" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clone me-2"></i>Duplicate Phones <span class="badge bg-warning text-dark ms-1">@(ViewBag.DuplicatePhoneCount ?? 0)</span></a></li>
                     <li><a asp-action="Readiness" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clipboard-check me-2"></i>Event Readiness</a></li>
+                    <li><a asp-controller="QuickGuestImport" asp-action="Index" asp-route-eventId="@Model.EventId" class="dropdown-item"><i class="fas fa-paste me-2"></i>Paste Guest List</a></li>
                     <li><hr class="dropdown-divider" /></li>
                     <li><a asp-action="Details" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-sync-alt me-2"></i>Refresh</a></li>
                 </ul>
@@ -54,6 +60,11 @@
         }
     </div>
 </div>
+
+@if (TempData["SuccessMessage"] is string successMessage)
+{
+    <div class="alert alert-success" role="status">@successMessage</div>
+}
 
 <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
     @foreach (var s in Model.Seniors)

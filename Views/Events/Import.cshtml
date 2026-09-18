@@ -28,6 +28,13 @@
                     </div>
                 }
 
+                <div class="alert alert-info mb-4 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                    <span>Have a WhatsApp message with guest names and phones?</span>
+                    <a asp-controller="QuickGuestImport" asp-action="Index" asp-route-eventId="@ViewBag.EventId" class="btn btn-info">
+                        <i class="fas fa-paste me-1"></i>Paste Guest List
+                    </a>
+                </div>
+
                 <div class="import-format-panel mb-4">
                     <h6 class="alert-heading fw-bold mb-3"><i class="fas fa-file-import me-2"></i>Choose Import Format</h6>
                     

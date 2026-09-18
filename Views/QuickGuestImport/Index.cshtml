@@ -1,0 +1,128 @@
+@model VivuqeQRSystem.Models.QuickGuestImportViewModel
+@{
+    ViewData["Title"] = "Paste Guest List";
+    var canSave = Model.IsPreview && Model.Rows.Count > 0 && Model.Rows.All(row => row.Error == null)
+        && Model.Errors.Count == 0 && !string.IsNullOrEmpty(Model.PreviewFingerprint);
+}
+
+<div class="container py-3" style="max-width: 1050px;">
+    <a asp-controller="Events" asp-action="Details" asp-route-id="@Model.EventId" class="btn btn-link text-white-50 ps-0 mb-2">
+        <i class="fas fa-arrow-left me-1"></i>Back to Event
+    </a>
+
+    <div class="card vivuqe-card">
+        <div class="card-header">
+            <h2 class="h4 mb-1"><i class="fas fa-paste me-2"></i>Paste Guest List</h2>
+            <div class="text-white-50">@Model.EventName</div>
+        </div>
+        <div class="card-body">
+            <p class="text-white-50">Paste the senior's message exactly as received. A phone can come before or after a name, with spaces or +20. Review the result before adding anyone.</p>
+
+            @foreach (var error in Model.Errors)
+            {
+                <div class="alert alert-danger" role="alert">@error</div>
+            }
+
+            @if (Model.Seniors.Count == 0)
+            {
+                <div class="alert alert-warning">Add a senior to this event before importing guests.</div>
+            }
+            else
+            {
+                <form asp-controller="QuickGuestImport" asp-action="Submit" method="post" id="guestPasteForm">
+                    <input type="hidden" asp-for="EventId" />
+                    <input type="hidden" name="PreviewFingerprint" value="@Model.PreviewFingerprint" />
+
+                    <div class="mb-3">
+                        <label asp-for="SeniorId" class="form-label fw-bold">Add guests to</label>
+                        <select asp-for="SeniorId" class="form-select" required>
+                            <option value="">Choose a senior</option>
+                            @foreach (var senior in Model.Seniors)
+                            {
+                                <option value="@senior.Id">@senior.Name (ID @senior.Id)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="RawText" class="form-label fw-bold">WhatsApp message or guest list</label>
+                        <textarea asp-for="RawText" class="form-control" rows="11" maxlength="100000" dir="auto" placeholder="01063834771 محمود رفعت&#10;محمد شريف 01003254235&#10;Mariam - +20 102 5989783" required></textarea>
+                        <div class="form-text text-white-50">Keep one guest per line when possible. Names without a phone can also be added.</div>
+                    </div>
+
+                    <div class="form-check mb-3">
+                        <input asp-for="AllowGuestsWithoutPhone" class="form-check-input" />
+                        <label asp-for="AllowGuestsWithoutPhone" class="form-check-label">Also add names that have no phone number</label>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" name="command" value="preview" class="btn btn-primary">
+                            <i class="fas fa-eye me-1"></i>Preview Guests
+                        </button>
+                        @if (canSave)
+                        {
+                            <button type="submit" name="command" value="save" id="saveGuests" class="btn btn-success"
+                                    onclick="return confirm('Add @Model.Rows.Count guest(s) to the selected senior?');">
+                                <i class="fas fa-user-plus me-1"></i>Add @Model.Rows.Count Guests
+                            </button>
+                        }
+                    </div>
+                </form>
+            }
+        </div>
+    </div>
+
+    @if (Model.IsPreview)
+    {
+        <div class="card vivuqe-card mt-3">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <h3 class="h5 mb-0">Preview</h3>
+                <span class="badge bg-primary">@Model.Rows.Count guests</span>
+            </div>
+            <div class="card-body p-0">
+                @if (Model.Rows.Any(row => row.Error != null))
+                {
+                    <div class="alert alert-danger m-3">Fix the highlighted lines in the message, then press Preview Guests again. Nothing has been saved.</div>
+                }
+                else if (Model.Rows.Any(row => row.Warning != null))
+                {
+                    <div class="alert alert-warning m-3">Some rows need a quick review. Repeated numbers are allowed, and guests without phones can still be added.</div>
+                }
+                <div class="table-responsive">
+                    <table class="table table-dark table-striped align-middle mb-0">
+                        <thead><tr><th>Line</th><th>Guest Name</th><th>Phone</th><th>Status</th></tr></thead>
+                        <tbody>
+                        @foreach (var row in Model.Rows)
+                        {
+                            <tr class="@(row.Error != null ? "table-danger" : row.Warning != null ? "table-warning" : "")">
+                                <td>@row.LineNumber</td>
+                                <td>@row.Name</td>
+                                <td class="text-nowrap" dir="ltr">@(row.Phone ?? "—")</td>
+                                <td>
+                                    @if (row.Error != null) { <span>@row.Error</span> }
+                                    else if (row.Warning != null) { <span>@row.Warning</span> }
+                                    else { <span class="text-success">Ready</span> }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const form = document.getElementById('guestPasteForm');
+            const save = document.getElementById('saveGuests');
+            if (!form || !save) return;
+            form.querySelectorAll('textarea, select, input[type="checkbox"]').forEach(field => {
+                field.addEventListener('input', () => { save.disabled = true; save.title = 'Preview the changed list first'; });
+                field.addEventListener('change', () => { save.disabled = true; save.title = 'Preview the changed list first'; });
+            });
+        })();
+    </script>
+}

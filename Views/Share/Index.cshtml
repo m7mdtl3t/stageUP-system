@@ -141,25 +141,25 @@
         .guest-details { min-width: 0; }
         .guest-name { overflow: hidden; margin: 0 0 3px; color: #fff; font-size: 1rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
         .guest-phone { color: var(--muted); font-size: .88rem; direction: ltr; }
+        .guest-actions { display: flex; align-items: center; gap: 9px; }
 
-        .whatsapp-btn {
+        .whatsapp-btn, .copy-message-btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 8px;
-            min-width: 132px;
             padding: 11px 17px;
-            color: #07170e;
-            border: 0;
             border-radius: 12px;
-            background: var(--green);
-            box-shadow: 0 10px 24px rgba(37, 211, 102, .2);
             font-weight: 800;
             transition: transform .18s ease, filter .18s ease;
         }
 
+        .whatsapp-btn { min-width: 132px; color: #07170e; border: 0; background: var(--green); box-shadow: 0 10px 24px rgba(37, 211, 102, .2); }
         .whatsapp-btn:hover { color: #07170e; filter: brightness(1.06); transform: translateY(-1px); }
         .whatsapp-btn:focus-visible { outline: 3px solid rgba(37, 211, 102, .3); outline-offset: 3px; }
+        .copy-message-btn { min-width: 136px; color: #fff; border: 1px solid rgba(183, 148, 255, .55); background: rgba(139, 92, 246, .2); }
+        .copy-message-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+        .copy-message-btn:focus-visible { outline: 3px solid rgba(183, 148, 255, .45); outline-offset: 3px; }
         .empty-state { padding: 55px 20px; text-align: center; color: var(--muted); }
         .empty-state i { display: block; margin-bottom: 12px; color: var(--purple-light); font-size: 2.6rem; }
         .page-footer { margin-top: 20px; padding: 18px 10px 0; text-align: center; color: #7f7a99; font-size: .82rem; }
@@ -178,7 +178,8 @@
             .guests-header { padding: 17px; }
             .guest-list { padding: 10px; }
             .guest-row { grid-template-columns: 1fr; gap: 13px; padding: 14px; }
-            .whatsapp-btn { width: 100%; }
+            .guest-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .whatsapp-btn, .copy-message-btn { width: 100%; min-width: 0; padding-inline: 8px; }
         }
     </style>
 </head>
@@ -199,6 +200,7 @@
                     <li>للجروب: اضغط <strong>Copy All</strong> وانسخ كل الأسماء واللينكات.</li>
                     <li>الصق الرسالة مرة واحدة داخل جروب واتساب.</li>
                     <li>للإرسال الفردي: استخدم زر <strong>WhatsApp</strong> بجانب الضيف.</li>
+                    <li>لو الرقم ناقص أو غلط: اضغط <strong>Copy Message</strong> وابعت الرسالة للرقم الصح بنفسك.</li>
                 </ol>
             </div>
         </section>
@@ -244,9 +246,14 @@
                                     }
                                 </div>
                             </div>
-                            <button type="button" class="whatsapp-btn" data-name="@guest.Name" data-phone="@guestPhone" data-ticket-token="@guest.TicketToken">
-                                <i class="fab fa-whatsapp"></i>WhatsApp
-                            </button>
+                            <div class="guest-actions">
+                                <button type="button" class="whatsapp-btn" data-name="@guest.Name" data-phone="@guestPhone" data-ticket-token="@guest.TicketToken">
+                                    <i class="fab fa-whatsapp"></i>WhatsApp
+                                </button>
+                                <button type="button" class="copy-message-btn" data-name="@guest.Name" data-ticket-token="@guest.TicketToken" aria-label="Copy invitation message for @guest.Name">
+                                    <i class="fas fa-copy" aria-hidden="true"></i><span>Copy Message</span>
+                                </button>
+                            </div>
                         </article>
                     }
                 </div>
@@ -368,6 +375,24 @@ Each invitation is personal. Please use only the link beside your name. 💙`;
                     ? `https://wa.me/${this.dataset.phone}?text=${encodedMessage}`
                     : `https://wa.me/?text=${encodedMessage}`;
                 window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+            });
+        });
+
+        document.querySelectorAll('.copy-message-btn').forEach(btn => {
+            btn.addEventListener('click', async function () {
+                const label = this.querySelector('span');
+                const icon = this.querySelector('i');
+                try {
+                    await copyText(buildMessage(this.dataset.name, this.dataset.ticketToken));
+                    label.textContent = 'Copied!';
+                    icon.className = 'fas fa-check';
+                } catch {
+                    label.textContent = 'Copy failed';
+                }
+                setTimeout(() => {
+                    label.textContent = 'Copy Message';
+                    icon.className = 'fas fa-copy';
+                }, 2500);
             });
         });
     </script>
