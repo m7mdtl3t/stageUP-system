@@ -87,7 +87,7 @@
 
     @if (structureLocked)
     {
-        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>Questions and existing voters are locked because @votedCount vote(s) have been recorded. You can still add new eligible voters.</div>
+        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>After @votedCount recorded vote(s), you can edit option text and add eligible voters. Adding or deleting questions and removing voters are locked.</div>
     }
 
     <div class="row g-4">
@@ -108,7 +108,25 @@
                                     </form>
                                 }
                             </div>
-                            <ol class="mb-0 mt-2 text-white-50">@foreach (var option in question.Options) { <li>@option.Text</li> }</ol>
+                            <ol class="mb-0 mt-2 text-white-50">
+                                @foreach (var option in question.Options)
+                                {
+                                    <li class="mb-2">
+                                        <details>
+                                            <summary><span class="text-break">@option.Text</span> <span class="badge bg-secondary ms-1">Edit text</span></summary>
+                                            <form asp-action="EditOption" asp-route-id="@poll.Id" asp-route-optionId="@option.Id" method="post" class="mt-2">
+                                                <label class="form-label" for="option-@option.Id">Option text</label>
+                                                <input class="form-control mb-2" id="option-@option.Id" name="optionText" value="@option.Text" maxlength="300" required />
+                                                @if (poll.IsPublished || structureLocked)
+                                                {
+                                                    <p class="small mb-2">Use this for wording corrections. Existing votes keep counting for this option.</p>
+                                                }
+                                                <button class="btn btn-sm btn-outline-light" type="submit">Save option</button>
+                                            </form>
+                                        </details>
+                                    </li>
+                                }
+                            </ol>
                         </div>
                     }
                     @if (!structureLocked)
