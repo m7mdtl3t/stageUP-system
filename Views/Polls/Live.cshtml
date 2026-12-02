@@ -54,7 +54,7 @@
         }
     </div>
 
-    <div class="live-updated"><i class="fas fa-rotate"></i> Updated automatically · <span id="lastUpdated">just now</span></div>
+    <div class="live-updated"><i class="fas fa-rotate"></i> <span id="liveRefreshStatus" data-poll-open="@(Model.IsPollOpen ? "true" : "false")">@(Model.IsPollOpen ? "Updated automatically" : "Final results")</span> · <span id="lastUpdated">just now</span></div>
 </div>
 
 @section Scripts {
@@ -62,6 +62,7 @@
 (() => {
     const dataUrl = window.location.pathname.replace(/\/$/, '') + '/Data';
     const questionsHost = document.getElementById('liveQuestions');
+    const refreshStatus = document.getElementById('liveRefreshStatus');
     const formatPercent = value => Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
 
     function render(data) {
@@ -124,20 +125,29 @@
     async function refresh() {
         try {
             const response = await fetch(dataUrl, { cache: 'no-store', headers: { 'Accept': 'application/json' } });
-            if (!response.ok) {
-                if (response.status === 404) {
-                    questionsHost.innerHTML = '<div class="live-unavailable"><i class="fas fa-eye-slash"></i><strong>Live results are unavailable</strong><span>The administrator has disabled this public results link.</span></div>';
-                    document.getElementById('submittedVotes').textContent = '—';
-                    document.getElementById('pollStatus').textContent = 'UNAVAILABLE';
-                }
+            if (response.status === 404) {
+                questionsHost.innerHTML = '<div class="live-unavailable"><i class="fas fa-eye-slash"></i><strong>Live results are unavailable</strong><span>The administrator has disabled this public results link.</span></div>';
+                document.getElementById('submittedVotes').textContent = '—';
+                document.getElementById('pollStatus').textContent = 'UNAVAILABLE';
+                refreshStatus.textContent = 'Updates stopped';
                 return;
             }
-            render(await response.json());
+            if (response.ok) {
+                const data = await response.json();
+                render(data);
+                if (!data.isPollOpen) {
+                    refreshStatus.textContent = 'Final results';
+                    return;
+                }
+            }
         } catch { }
+
+        setTimeout(refresh, 5000);
     }
 
-    refresh();
-    setInterval(refresh, 5000);
+    if (refreshStatus.dataset.pollOpen === 'true') {
+        refresh();
+    }
 })();
 </script>
 }
