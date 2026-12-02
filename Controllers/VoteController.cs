@@ -29,7 +29,7 @@ namespace VivuqeQRSystem.Controllers
             if (poll == null) return NotFound();
             if (!poll.IsPublished) return StatusPage(poll.Title, "Voting is closed", "This poll is not accepting votes right now.", "closed");
 
-            var completedVoterId = ReadCompletedMarker(poll.Id);
+            var completedVoterId = poll.RestrictToOneVoterPerBrowser ? ReadCompletedMarker(poll.Id) : null;
             if (completedVoterId.HasValue)
             {
                 var completedVoter = await _context.PollVoters.AsNoTracking()
@@ -63,7 +63,7 @@ namespace VivuqeQRSystem.Controllers
         {
             var poll = await _context.Polls.AsNoTracking().FirstOrDefaultAsync(p => p.PublicToken == token);
             if (poll == null) return NotFound();
-            if (!poll.IsPublished) return Json(new { blocked = false });
+            if (!poll.IsPublished || !poll.RestrictToOneVoterPerBrowser) return Json(new { blocked = false });
             if (string.IsNullOrWhiteSpace(deviceId) || deviceId.Length > 200)
                 return Json(new { blocked = false });
 
@@ -124,21 +124,21 @@ namespace VivuqeQRSystem.Controllers
                 return StatusPage(poll.Title, "Vote already submitted", "This phone number has already voted. You are allowed to vote once only.", "warning");
             }
 
-            if (voter.VoteDeviceHash != null && voter.VoteDeviceHash != deviceHash)
+            if (poll.RestrictToOneVoterPerBrowser && voter.VoteDeviceHash != null && voter.VoteDeviceHash != deviceHash)
             {
                 await RecordAttempt(poll.Id, voter.Id, normalizedPhone, deviceHash, fingerprintHash, ipHash, "PhoneAlreadyClaimed");
                 return StatusPage(poll.Title, "Access rejected", "This phone number is already active on another device. Contact the administrator if this was you.", "danger");
             }
 
-            var deviceOwner = await _context.PollVoters.AsNoTracking().FirstOrDefaultAsync(v => v.PollId == poll.Id && v.Id != voter.Id
-                && v.VoteDeviceHash == deviceHash);
-            if (deviceOwner != null)
+            var deviceOwner = poll.RestrictToOneVoterPerBrowser && await _context.PollVoters.AsNoTracking()
+                .AnyAsync(v => v.PollId == poll.Id && v.Id != voter.Id && v.VoteDeviceHash == deviceHash);
+            if (deviceOwner)
             {
                 await RecordAttempt(poll.Id, voter.Id, normalizedPhone, deviceHash, fingerprintHash, ipHash, "DeviceAlreadyUsed");
                 return StatusPage(poll.Title, "Access rejected", "This browser has already been used in this poll. Only one voter is allowed per browser.", "danger");
             }
 
-            var similarFingerprintExists = await _context.PollVoters.AsNoTracking().AnyAsync(v => v.PollId == poll.Id
+            var similarFingerprintExists = poll.RestrictToOneVoterPerBrowser && await _context.PollVoters.AsNoTracking().AnyAsync(v => v.PollId == poll.Id
                 && v.Id != voter.Id && v.VoteFingerprintHash == fingerprintHash);
             if (similarFingerprintExists)
             {
@@ -147,7 +147,7 @@ namespace VivuqeQRSystem.Controllers
             }
 
             voter.IdentifiedAtUtc ??= DateTime.UtcNow;
-            voter.VoteDeviceHash = deviceHash;
+            voter.VoteDeviceHash = poll.RestrictToOneVoterPerBrowser ? deviceHash : null;
             voter.VoteFingerprintHash = fingerprintHash;
             voter.VoteIpHash = ipHash;
             _context.PollVoteAttempts.Add(NewAttempt(poll.Id, voter.Id, normalizedPhone, deviceHash, fingerprintHash, ipHash, "Identified"));
@@ -160,7 +160,7 @@ namespace VivuqeQRSystem.Controllers
                 return StatusPage(poll.Title, "Access rejected", "This device has already been used in this poll.", "danger");
             }
 
-            WriteSession(poll.Id, voter.Id, deviceHash, fingerprintHash);
+            WriteSession(poll.Id, voter.Id, voter.VoteDeviceHash ?? string.Empty, fingerprintHash);
             return RedirectToAction(nameof(Ballot), new { token });
         }
 
@@ -175,7 +175,9 @@ namespace VivuqeQRSystem.Controllers
             var voter = poll.Voters.FirstOrDefault(v => v.Id == session.Value.VoterId);
             if (voter == null) return RedirectToAction(nameof(Index), new { token });
             if (voter.HasVoted) return StatusPage(poll.Title, "Vote already submitted", "You are allowed to vote once only.", "warning");
-            if (voter.VoteDeviceHash != session.Value.DeviceHash || voter.VoteFingerprintHash != session.Value.FingerprintHash)
+            if ((poll.RestrictToOneVoterPerBrowser && voter.VoteDeviceHash == null)
+                || (voter.VoteDeviceHash ?? string.Empty) != session.Value.DeviceHash
+                || voter.VoteFingerprintHash != session.Value.FingerprintHash)
                 return StatusPage(poll.Title, "Session expired", "Open the voting link and enter your phone number again.", "warning");
             return View(new PollBallotViewModel { Poll = poll, Voter = voter });
         }
@@ -191,7 +193,9 @@ namespace VivuqeQRSystem.Controllers
             var voter = poll.Voters.FirstOrDefault(v => v.Id == session.Value.VoterId);
             if (voter == null) return RedirectToAction(nameof(Index), new { token });
             if (voter.HasVoted) return StatusPage(poll.Title, "Vote already submitted", "You are allowed to vote once only.", "warning");
-            if (voter.VoteDeviceHash != session.Value.DeviceHash || voter.VoteFingerprintHash != session.Value.FingerprintHash)
+            if ((poll.RestrictToOneVoterPerBrowser && voter.VoteDeviceHash == null)
+                || (voter.VoteDeviceHash ?? string.Empty) != session.Value.DeviceHash
+                || voter.VoteFingerprintHash != session.Value.FingerprintHash)
                 return StatusPage(poll.Title, "Session expired", "Open the voting link and enter your phone number again.", "warning");
 
             model.Answers ??= [];
@@ -240,7 +244,10 @@ namespace VivuqeQRSystem.Controllers
             }
 
             Response.Cookies.Delete(CookieName(poll.Id), new CookieOptions { Path = "/" });
-            WriteCompletedMarker(poll.Id, trackedVoter.Id);
+            if (poll.RestrictToOneVoterPerBrowser)
+                WriteCompletedMarker(poll.Id, trackedVoter.Id);
+            else
+                ViewBag.NextVoterToken = token;
             return StatusPage(poll.Title, "Vote submitted", $"Thank you, {trackedVoter.Name}. Your answers were recorded successfully.", "success");
         }
 

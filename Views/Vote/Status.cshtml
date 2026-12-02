@@ -10,4 +10,8 @@
     <small class="poll-name">@Model.PollTitle</small>
     <h1>@Model.Title</h1>
     <p>@Model.Message</p>
+    @if (ViewBag.NextVoterToken is string token)
+    {
+        <a class="btn btn-outline-light" asp-action="Index" asp-route-token="@token">Next voter</a>
+    }
 </section>

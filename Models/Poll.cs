@@ -23,6 +23,7 @@ namespace VivuqeQRSystem.Models
         public int? EventId { get; set; }
         public Event? Event { get; set; }
 
+        public bool RestrictToOneVoterPerBrowser { get; set; } = true;
         public bool IsPublished { get; set; }
         public DateTime? PublishedAtUtc { get; set; }
         public DateTime? ClosedAtUtc { get; set; }

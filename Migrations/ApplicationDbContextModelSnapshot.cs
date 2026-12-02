@@ -451,6 +451,9 @@ namespace VivuqeQRSystem.Migrations
                     b.Property<int?>("EventId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("RestrictToOneVoterPerBrowser")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsPublished")
                         .HasColumnType("INTEGER");
 

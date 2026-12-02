@@ -205,6 +205,26 @@ namespace VivuqeQRSystem.Controllers
         }
 
         [HttpPost]
+        public async Task<IActionResult> SetBrowserRestriction(int id, bool? restricted)
+        {
+            if (!ModelState.IsValid || !restricted.HasValue) return BadRequest();
+
+            var poll = await _context.Polls.FindAsync(id);
+            if (poll == null) return NotFound();
+            if (poll.RestrictToOneVoterPerBrowser != restricted.Value)
+            {
+                poll.RestrictToOneVoterPerBrowser = restricted.Value;
+                await _context.SaveChangesAsync();
+                await _auditService.LogAsync("UpdateBrowserRestriction", "Poll", id.ToString(),
+                    $"One voter per browser: {restricted.Value}");
+            }
+
+            TempData["Success"] = "Browser restriction updated.";
+            return RedirectToAction(nameof(Setup), new { id });
+        }
+
+
+        [HttpPost]
         public async Task<IActionResult> TogglePublish(int id)
         {
             var poll = await _context.Polls.Include(p => p.Questions).ThenInclude(q => q.Options)
