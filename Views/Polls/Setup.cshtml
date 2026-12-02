@@ -87,7 +87,7 @@
 
     @if (structureLocked)
     {
-        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>After @votedCount recorded vote(s), you can edit option text and add eligible voters. Adding or deleting questions and removing voters are locked.</div>
+        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>After @votedCount recorded vote(s), you can add options, edit option text, and add eligible voters. Adding or deleting questions and removing voters are locked.</div>
     }
 
     <div class="row g-4">
@@ -127,6 +127,16 @@
                                     </li>
                                 }
                             </ol>
+                            @if (question.Options.Count < 20)
+                            {
+                                <form asp-action="AddOption" asp-route-id="@poll.Id" asp-route-questionId="@question.Id" method="post" class="mt-3">
+                                    <label class="form-label" for="new-option-@question.Id">New option</label>
+                                    <div class="input-group">
+                                        <input class="form-control" id="new-option-@question.Id" name="optionText" maxlength="300" required />
+                                        <button class="btn btn-outline-light" type="submit">Add option</button>
+                                    </div>
+                                </form>
+                            }
                         </div>
                     }
                     @if (!structureLocked)

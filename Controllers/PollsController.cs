@@ -113,6 +113,48 @@ namespace VivuqeQRSystem.Controllers
         }
 
         [HttpPost]
+        public async Task<IActionResult> AddOption(int id, int questionId, string? optionText)
+        {
+            var text = optionText?.Trim();
+            if (!ModelState.IsValid || string.IsNullOrEmpty(text) || text.Length > 300)
+            {
+                TempData["Error"] = "Enter an option name of up to 300 characters.";
+                return RedirectToAction(nameof(Setup), new { id });
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            var question = await _context.PollQuestions.Include(q => q.Options)
+                .SingleOrDefaultAsync(q => q.Id == questionId && q.PollId == id);
+            if (question == null) return NotFound();
+
+            if (question.Options.Count >= 20)
+            {
+                TempData["Error"] = "A question can have up to 20 options.";
+                return RedirectToAction(nameof(Setup), new { id });
+            }
+
+            if (question.Options.Any(o => string.Equals(o.Text, text, StringComparison.OrdinalIgnoreCase)))
+            {
+                TempData["Error"] = "Another option already uses this name.";
+                return RedirectToAction(nameof(Setup), new { id });
+            }
+
+            var option = new PollOption
+            {
+                Text = text,
+                SortOrder = question.Options.Select(o => o.SortOrder).DefaultIfEmpty(-1).Max() + 1
+            };
+            question.Options.Add(option);
+            await _context.SaveChangesAsync();
+            await _auditService.LogAsync("AddOption", "PollOption", option.Id.ToString(),
+                $"Added an option to question {questionId} in poll {id}.");
+            await transaction.CommitAsync();
+
+            TempData["Success"] = "Option added.";
+            return RedirectToAction(nameof(Setup), new { id });
+        }
+
+        [HttpPost]
         public async Task<IActionResult> EditOption(int id, int optionId, string? optionText)
         {
             var option = await _context.Set<PollOption>()

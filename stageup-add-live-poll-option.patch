@@ -1,0 +1,85 @@
+diff --git a/Controllers/PollsController.cs b/Controllers/PollsController.cs
+index 47e255e..c20b781 100644
+--- a/Controllers/PollsController.cs
++++ b/Controllers/PollsController.cs
+@@ -112,6 +112,48 @@ namespace VivuqeQRSystem.Controllers
+             return RedirectToAction(nameof(Setup), new { id });
+         }
+ 
++        [HttpPost]
++        public async Task<IActionResult> AddOption(int id, int questionId, string? optionText)
++        {
++            var text = optionText?.Trim();
++            if (!ModelState.IsValid || string.IsNullOrEmpty(text) || text.Length > 300)
++            {
++                TempData["Error"] = "Enter an option name of up to 300 characters.";
++                return RedirectToAction(nameof(Setup), new { id });
++            }
++
++            await using var transaction = await _context.Database.BeginTransactionAsync();
++            var question = await _context.PollQuestions.Include(q => q.Options)
++                .SingleOrDefaultAsync(q => q.Id == questionId && q.PollId == id);
++            if (question == null) return NotFound();
++
++            if (question.Options.Count >= 20)
++            {
++                TempData["Error"] = "A question can have up to 20 options.";
++                return RedirectToAction(nameof(Setup), new { id });
++            }
++
++            if (question.Options.Any(o => string.Equals(o.Text, text, StringComparison.OrdinalIgnoreCase)))
++            {
++                TempData["Error"] = "Another option already uses this name.";
++                return RedirectToAction(nameof(Setup), new { id });
++            }
++
++            var option = new PollOption
++            {
++                Text = text,
++                SortOrder = question.Options.Select(o => o.SortOrder).DefaultIfEmpty(-1).Max() + 1
++            };
++            question.Options.Add(option);
++            await _context.SaveChangesAsync();
++            await _auditService.LogAsync("AddOption", "PollOption", option.Id.ToString(),
++                $"Added an option to question {questionId} in poll {id}.");
++            await transaction.CommitAsync();
++
++            TempData["Success"] = "Option added.";
++            return RedirectToAction(nameof(Setup), new { id });
++        }
++
+         [HttpPost]
+         public async Task<IActionResult> EditOption(int id, int optionId, string? optionText)
+         {
+diff --git a/Views/Polls/Setup.cshtml b/Views/Polls/Setup.cshtml
+index 9f80c0b..fee772b 100644
+--- a/Views/Polls/Setup.cshtml
++++ b/Views/Polls/Setup.cshtml
+@@ -87,7 +87,7 @@
+ 
+     @if (structureLocked)
+     {
+-        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>After @votedCount recorded vote(s), you can edit option text and add eligible voters. Adding or deleting questions and removing voters are locked.</div>
++        <div class="alert alert-warning"><i class="fas fa-lock me-2"></i>After @votedCount recorded vote(s), you can add options, edit option text, and add eligible voters. Adding or deleting questions and removing voters are locked.</div>
+     }
+ 
+     <div class="row g-4">
+@@ -126,7 +126,17 @@
+                                         </details>
+                                     </li>
+                                 }
+-                            </ol>
++                            </ol>
++                            @if (question.Options.Count < 20)
++                            {
++                                <form asp-action="AddOption" asp-route-id="@poll.Id" asp-route-questionId="@question.Id" method="post" class="mt-3">
++                                    <label class="form-label" for="new-option-@question.Id">New option</label>
++                                    <div class="input-group">
++                                        <input class="form-control" id="new-option-@question.Id" name="optionText" maxlength="300" required />
++                                        <button class="btn btn-outline-light" type="submit">Add option</button>
++                                    </div>
++                                </form>
++                            }
+                         </div>
+                     }
+                     @if (!structureLocked)
