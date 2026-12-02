@@ -167,10 +167,10 @@
         </div>
     </div>
 
-    @if (!poll.Voters.Any(v => v.HasVoted))
+    @if (!poll.IsPublished)
     {
-        <form asp-action="Delete" asp-route-id="@poll.Id" method="post" class="mt-4 text-end" onsubmit="return confirm('Delete this poll permanently?')">
-            <button class="btn btn-outline-danger" type="submit"><i class="fas fa-trash me-1"></i>Delete Draft</button>
+        <form asp-action="Delete" asp-route-id="@poll.Id" method="post" class="mt-4 text-end" onsubmit="return confirm('Permanently delete this poll and all its responses? This cannot be undone.')">
+            <button class="btn btn-outline-danger" type="submit"><i class="fas fa-trash me-1"></i>Delete Poll Permanently</button>
         </form>
     }
 </div>

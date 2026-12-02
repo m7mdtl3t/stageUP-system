@@ -1,0 +1,49 @@
+diff --git a/Controllers/PollsController.cs b/Controllers/PollsController.cs
+index 1ff4be1..eaa19ce 100644
+--- a/Controllers/PollsController.cs
++++ b/Controllers/PollsController.cs
+@@ -445,15 +445,17 @@ namespace VivuqeQRSystem.Controllers
+         [HttpPost]
+         public async Task<IActionResult> Delete(int id)
+         {
+-            var poll = await _context.Polls.Include(p => p.Voters).FirstOrDefaultAsync(p => p.Id == id);
+-            if (poll == null) return NotFound();
+-            if (poll.Voters.Any(v => v.HasVoted))
+-            {
+-                TempData["Error"] = "A poll with recorded votes cannot be deleted. Close it instead.";
+-                return RedirectToAction(nameof(Setup), new { id });
+-            }
+-            _context.Polls.Remove(poll);
+-            await _context.SaveChangesAsync();
++            await using var transaction = await _context.Database.BeginTransactionAsync();
++            var deleted = await _context.Polls.Where(p => p.Id == id && !p.IsPublished).ExecuteDeleteAsync();
++            if (deleted == 0)
++            {
++                if (!await _context.Polls.AnyAsync(p => p.Id == id)) return NotFound();
++                TempData["Error"] = "Close this poll before deleting it.";
++                return RedirectToAction(nameof(Setup), new { id });
++            }
++
++            await _auditService.LogAsync("Delete", "Poll", id.ToString(), "Permanently deleted poll and its responses.");
++            await transaction.CommitAsync();
+             TempData["Success"] = "Poll deleted.";
+             return RedirectToAction(nameof(Index));
+         }
+diff --git a/Views/Polls/Setup.cshtml b/Views/Polls/Setup.cshtml
+index 182caca..1a28e5e 100644
+--- a/Views/Polls/Setup.cshtml
++++ b/Views/Polls/Setup.cshtml
+@@ -152,10 +152,10 @@
+         </div>
+     </div>
+ 
+-    @if (!poll.Voters.Any(v => v.HasVoted))
++    @if (!poll.IsPublished)
+     {
+-        <form asp-action="Delete" asp-route-id="@poll.Id" method="post" class="mt-4 text-end" onsubmit="return confirm('Delete this poll permanently?')">
+-            <button class="btn btn-outline-danger" type="submit"><i class="fas fa-trash me-1"></i>Delete Draft</button>
++        <form asp-action="Delete" asp-route-id="@poll.Id" method="post" class="mt-4 text-end" onsubmit="return confirm('Permanently delete this poll and all its responses? This cannot be undone.')">
++            <button class="btn btn-outline-danger" type="submit"><i class="fas fa-trash me-1"></i>Delete Poll Permanently</button>
+         </form>
+     }
+ </div>

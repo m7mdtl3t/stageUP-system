@@ -465,15 +465,17 @@ namespace VivuqeQRSystem.Controllers
         [HttpPost]
         public async Task<IActionResult> Delete(int id)
         {
-            var poll = await _context.Polls.Include(p => p.Voters).FirstOrDefaultAsync(p => p.Id == id);
-            if (poll == null) return NotFound();
-            if (poll.Voters.Any(v => v.HasVoted))
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            var deleted = await _context.Polls.Where(p => p.Id == id && !p.IsPublished).ExecuteDeleteAsync();
+            if (deleted == 0)
             {
-                TempData["Error"] = "A poll with recorded votes cannot be deleted. Close it instead.";
+                if (!await _context.Polls.AnyAsync(p => p.Id == id)) return NotFound();
+                TempData["Error"] = "Close this poll before deleting it.";
                 return RedirectToAction(nameof(Setup), new { id });
             }
-            _context.Polls.Remove(poll);
-            await _context.SaveChangesAsync();
+
+            await _auditService.LogAsync("Delete", "Poll", id.ToString(), "Permanently deleted poll and its responses.");
+            await transaction.CommitAsync();
             TempData["Success"] = "Poll deleted.";
             return RedirectToAction(nameof(Index));
         }
