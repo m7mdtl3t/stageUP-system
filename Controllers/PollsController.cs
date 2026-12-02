@@ -113,40 +113,6 @@ namespace VivuqeQRSystem.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> EditOption(int id, int optionId, string? optionText)
-        {
-            var option = await _context.Set<PollOption>()
-                .Include(o => o.Question).ThenInclude(q => q.Options)
-                .SingleOrDefaultAsync(o => o.Id == optionId && o.Question.PollId == id);
-            if (option == null) return NotFound();
-
-            var text = optionText?.Trim();
-            if (!ModelState.IsValid || string.IsNullOrEmpty(text) || text.Length > 300)
-            {
-                TempData["Error"] = "Enter an option name of up to 300 characters.";
-                return RedirectToAction(nameof(Setup), new { id });
-            }
-
-            if (option.Question.Options.Any(o => o.Id != optionId &&
-                string.Equals(o.Text, text, StringComparison.OrdinalIgnoreCase)))
-            {
-                TempData["Error"] = "Another option already uses this name.";
-                return RedirectToAction(nameof(Setup), new { id });
-            }
-
-            if (option.Text != text)
-            {
-                option.Text = text;
-                await _auditService.LogAsync("EditOption", "PollOption", optionId.ToString(),
-                    $"Updated option text for poll {id}.");
-            }
-
-            TempData["Success"] = "Option updated. Existing votes are still counted for this option.";
-            return RedirectToAction(nameof(Setup), new { id });
-        }
-
-
-        [HttpPost]
         public async Task<IActionResult> DeleteQuestion(int id, int questionId)
         {
             var poll = await _context.Polls.Include(p => p.Voters).FirstOrDefaultAsync(p => p.Id == id);
