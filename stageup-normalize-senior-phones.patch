@@ -1,0 +1,87 @@
+--- a/Helpers/PhoneNumberNormalizer.cs
++++ b/Helpers/PhoneNumberNormalizer.cs
+@@ -25,6 +25,18 @@
+         return digits;
+     }
+ 
++    public static string? NormalizeEgyptianMobileForWhatsApp(string? value)
++    {
++        if (string.IsNullOrWhiteSpace(value) ||
++            !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"\A\+?[0-9٠-٩ \t()\-]+\z"))
++            return null;
++
++        var normalized = Normalize(value);
++        return System.Text.RegularExpressions.Regex.IsMatch(normalized, @"\A01[0125][0-9]{8}\z")
++            ? "2" + normalized
++            : null;
++    }
++
+     public static bool IsValid(string normalized) => normalized.Length is >= 10 and <= 15;
+ 
+     public static bool IsValidForCheckIn(string? normalized) =>
+--- a/Controllers/EventsController.cs
++++ b/Controllers/EventsController.cs
+@@ -56,6 +56,41 @@
+             ViewBag.LegacyCount = legacyCount;
+ 
+             return View(events);
++        }
++
++        [HttpPost]
++        [Authorize(Roles = "Admin")]
++        [ValidateAntiForgeryToken]
++        public async Task<IActionResult> NormalizeSeniorPhones(int id)
++        {
++            await using var transaction = await _context.Database.BeginTransactionAsync();
++            if (!await _context.Events.AnyAsync(e => e.EventId == id))
++                return NotFound();
++
++            var seniors = await _context.Seniors.Where(s => s.EventId == id).ToListAsync();
++            var updated = 0;
++            foreach (var senior in seniors)
++            {
++                var normalized = PhoneNumberNormalizer.NormalizeEgyptianMobileForWhatsApp(senior.PhoneNumber);
++                if (normalized == null || normalized == senior.PhoneNumber)
++                    continue;
++
++                senior.PhoneNumber = normalized;
++                updated++;
++            }
++
++            if (updated > 0)
++            {
++                await _context.SaveChangesAsync();
++                await _auditService.LogAsync("NormalizeSeniorPhones", "Event", id.ToString(),
++                    $"Updated {updated} senior mobile number(s) to Egyptian international format.");
++            }
++
++            await transaction.CommitAsync();
++            TempData["SuccessMessage"] = updated == 0
++                ? "No senior mobile numbers needed conversion."
++                : $"Converted {updated} senior mobile number(s) to Egyptian international format.";
++            return RedirectToAction(nameof(Details), new { id });
+         }
+ 
+         // GET: Events/Details/5
+--- a/Views/Events/Details.cshtml
++++ b/Views/Events/Details.cshtml
+@@ -53,6 +53,19 @@
+                     <li><a asp-action="DuplicateGuestPhones" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clone me-2"></i>Duplicate Phones <span class="badge bg-warning text-dark ms-1">@(ViewBag.DuplicatePhoneCount ?? 0)</span></a></li>
+                     <li><a asp-action="Readiness" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clipboard-check me-2"></i>Event Readiness</a></li>
+                     <li><a asp-controller="QuickGuestImport" asp-action="Index" asp-route-eventId="@Model.EventId" class="dropdown-item"><i class="fas fa-paste me-2"></i>Paste Guest List</a></li>
++                    <li>
++                        @{
++                            var seniorPhonesToConvert = Model.Seniors.Count(s =>
++                                PhoneNumberNormalizer.NormalizeEgyptianMobileForWhatsApp(s.PhoneNumber) is string phone
++                                && phone != s.PhoneNumber);
++                        }
++                        <form asp-action="NormalizeSeniorPhones" asp-route-id="@Model.EventId" method="post"
++                              onsubmit="return confirm('Convert eligible senior mobile numbers for this event to Egyptian international format?');">
++                            <button type="submit" class="dropdown-item" disabled="@(seniorPhonesToConvert == 0)">
++                                Convert senior phone numbers (@seniorPhonesToConvert)
++                            </button>
++                        </form>
++                    </li>
+                     <li><hr class="dropdown-divider" /></li>
+                     <li><a asp-action="Details" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-sync-alt me-2"></i>Refresh</a></li>
+                 </ul>

@@ -57,6 +57,19 @@
                     <li><a asp-action="DuplicateGuestPhones" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clone me-2"></i>Duplicate Phones <span class="badge bg-warning text-dark ms-1">@(ViewBag.DuplicatePhoneCount ?? 0)</span></a></li>
                     <li><a asp-action="Readiness" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-clipboard-check me-2"></i>Event Readiness</a></li>
                     <li><a asp-controller="QuickGuestImport" asp-action="Index" asp-route-eventId="@Model.EventId" class="dropdown-item"><i class="fas fa-paste me-2"></i>Paste Guest List</a></li>
+                    <li>
+                        @{
+                            var seniorPhonesToConvert = Model.Seniors.Count(s =>
+                                PhoneNumberNormalizer.NormalizeEgyptianMobileForWhatsApp(s.PhoneNumber) is string phone
+                                && phone != s.PhoneNumber);
+                        }
+                        <form asp-action="NormalizeSeniorPhones" asp-route-id="@Model.EventId" method="post"
+                              onsubmit="return confirm('Convert eligible senior mobile numbers for this event to Egyptian international format?');">
+                            <button type="submit" class="dropdown-item" disabled="@(seniorPhonesToConvert == 0)">
+                                Convert senior phone numbers (@seniorPhonesToConvert)
+                            </button>
+                        </form>
+                    </li>
                     <li><hr class="dropdown-divider" /></li>
                     <li><a asp-action="Details" asp-route-id="@Model.EventId" class="dropdown-item"><i class="fas fa-sync-alt me-2"></i>Refresh</a></li>
                 </ul>

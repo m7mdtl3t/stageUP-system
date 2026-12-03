@@ -25,6 +25,18 @@ public static class PhoneNumberNormalizer
         return digits;
     }
 
+    public static string? NormalizeEgyptianMobileForWhatsApp(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) ||
+            !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"\A\+?[0-9٠-٩ \t()\-]+\z"))
+            return null;
+
+        var normalized = Normalize(value);
+        return System.Text.RegularExpressions.Regex.IsMatch(normalized, @"\A01[0125][0-9]{8}\z")
+            ? "2" + normalized
+            : null;
+    }
+
     public static bool IsValid(string normalized) => normalized.Length is >= 10 and <= 15;
 
     public static bool IsValidForCheckIn(string? normalized) =>

@@ -58,6 +58,41 @@ namespace VivuqeQRSystem.Controllers
             return View(events);
         }
 
+        [HttpPost]
+        [Authorize(Roles = "Admin")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> NormalizeSeniorPhones(int id)
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            if (!await _context.Events.AnyAsync(e => e.EventId == id))
+                return NotFound();
+
+            var seniors = await _context.Seniors.Where(s => s.EventId == id).ToListAsync();
+            var updated = 0;
+            foreach (var senior in seniors)
+            {
+                var normalized = PhoneNumberNormalizer.NormalizeEgyptianMobileForWhatsApp(senior.PhoneNumber);
+                if (normalized == null || normalized == senior.PhoneNumber)
+                    continue;
+
+                senior.PhoneNumber = normalized;
+                updated++;
+            }
+
+            if (updated > 0)
+            {
+                await _context.SaveChangesAsync();
+                await _auditService.LogAsync("NormalizeSeniorPhones", "Event", id.ToString(),
+                    $"Updated {updated} senior mobile number(s) to Egyptian international format.");
+            }
+
+            await transaction.CommitAsync();
+            TempData["SuccessMessage"] = updated == 0
+                ? "No senior mobile numbers needed conversion."
+                : $"Converted {updated} senior mobile number(s) to Egyptian international format.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         // GET: Events/Details/5
         public async Task<IActionResult> Details(int? id)
         {
