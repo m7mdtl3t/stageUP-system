@@ -311,7 +311,8 @@ public class FoodTruckController(ApplicationDbContext db) : Controller
         if (question == null) return new();
         return await db.PollAnswers.AsNoTracking()
             .Where(a => a.PollQuestionId == question.Id && a.Voter.PollId == question.PollId && a.Voter.HasVoted)
-            .ToDictionaryAsync(a => a.Voter.NormalizedPhone, a => a.Option.Text);
+            .Select(a => new { Phone = a.Voter.NormalizedPhone, Meal = a.Option.Text })
+            .ToDictionaryAsync(a => a.Phone, a => a.Meal);
     }
 
     private string Actor => User.Identity?.Name ?? "Unknown";
