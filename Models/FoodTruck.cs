@@ -79,9 +79,9 @@ public class FoodTruckOrder
 }
 
 public sealed record FoodTruckOrderLine(string Name, int UnitPricePiasters, int Quantity);
-public sealed record FoodTruckSenior(int Id, string Name, string? Meal, FoodTruckDelivery? Delivery);
+public sealed record FoodTruckSenior(int Id, string Name, string? Meal, FoodTruckDelivery? Delivery, bool IsManuallyExcluded);
 public sealed record FoodTruckQuestion(int Id, string Label);
 public sealed record FoodTruckViewModel(
     Event Event, FoodTruckQuestion[] Questions, PollOption[] MealOptions, FoodTruckSenior[] Seniors,
     FoodTruckMenuItem[] Menu, FoodTruckOrder[] Orders, FoodTruckOrder? SelectedOrder,
-    FoodTruckDelivery[] VoidedDeliveries);
+    FoodTruckDelivery[] VoidedDeliveries, FoodTruckSenior[] HiddenSeniors);

@@ -22,6 +22,7 @@ namespace VivuqeQRSystem.Models
         public string? QrUrl { get; set; }
 
         public int? EventId { get; set; }
+        public int? FoodTruckExcludedEventId { get; set; }
         public Event? Event { get; set; }
 
         [StringLength(50)]

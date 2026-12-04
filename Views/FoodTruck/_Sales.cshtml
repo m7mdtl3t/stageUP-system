@@ -10,7 +10,7 @@
     var cards = visibleStandard.Select(c => (Name: c.Item?.Name ?? c.Name, c.Item)).Concat(extras.Where(m => m.IsActive).Select(m => (m.Name, Item: (FoodTruckMenuItem?)m)));
     var today = EgyptTime.FromUtc(DateTime.UtcNow).Date;
     var todaysOrders = Model.Orders.Where(o => EgyptTime.FromUtc(o.OrderedAtUtc).Date == today).ToArray();
-    var todaysDeliveries = Model.Seniors.Count(s => s.Delivery is { } delivery && EgyptTime.FromUtc(delivery.DeliveredAtUtc).Date == today);
+    var todaysDeliveries = Model.Seniors.Concat(Model.HiddenSeniors).Count(s => s.Delivery is { } delivery && EgyptTime.FromUtc(delivery.DeliveredAtUtc).Date == today);
     string Money(long piasters) => (piasters / 100m).ToString("0.00") + " ج.م";
 }
 

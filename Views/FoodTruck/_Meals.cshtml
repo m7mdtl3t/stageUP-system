@@ -24,6 +24,15 @@
 
 <section class="truck-panel">
     <h2>تسليم وجبات السينيورز</h2>
+    @if (User.IsInRole("Admin"))
+    {
+        <form asp-action="SetVotersOnly" asp-route-eventId="@eventId" method="post" class="mb-3">
+            <button class="truck-secondary" name="votersOnly" value="@(Model.Event.FoodTruckVotersOnly ? "false" : "true")"
+                    disabled="@(!Model.Event.FoodTruckVotersOnly && Model.MealOptions.Length == 0)">
+                @(Model.Event.FoodTruckVotersOnly ? "عرض كل الأسماء المتاحة" : "عرض اللي اختاروا وجبة فقط")
+            </button>
+        </form>
+    }
     <p class="truck-counts"><strong>@delivered استلموا</strong> <span>@(Model.Seniors.Length - delivered) لسه</span></p>
     @if (Model.MealOptions.Length == 0)
     {
@@ -74,10 +83,38 @@
                         <button class="truck-primary">تأكيد التسليم</button>
                     </form>
                 }
+                @if (User.IsInRole("Admin"))
+                {
+                    <form asp-action="SetSeniorExcluded" asp-route-eventId="@eventId" asp-route-seniorId="@senior.Id" method="post">
+                        <button class="truck-secondary" name="excluded" value="true">استبعاد الاسم</button>
+                    </form>
+                }
             </article>
         }
     </div>
 </section>
+@if (User.IsInRole("Admin") && Model.HiddenSeniors.Length > 0)
+{
+    <details class="truck-panel">
+        <summary>أسماء خارج قائمة التسليم (@Model.HiddenSeniors.Length)</summary>
+        @foreach (var senior in Model.HiddenSeniors)
+        {
+            <article class="truck-row">
+                <div>
+                    <strong dir="auto">@senior.Name</strong>
+                    @if (senior.Meal == null) { <div>مفيش اختيار وجبة مرتبط</div> }
+                    @if (senior.Delivery is { } delivery) { <div class="truck-done">تم التسليم · @delivery.DeliveredMeal</div> }
+                </div>
+                @if (senior.IsManuallyExcluded)
+                {
+                    <form asp-action="SetSeniorExcluded" asp-route-eventId="@eventId" asp-route-seniorId="@senior.Id" method="post">
+                        <button class="truck-secondary" name="excluded" value="false">إلغاء الاستبعاد اليدوي</button>
+                    </form>
+                }
+            </article>
+        }
+    </details>
+}
 @if (User.IsInRole("Admin") && Model.VoidedDeliveries.Length > 0)
 {
     <details class="truck-panel">

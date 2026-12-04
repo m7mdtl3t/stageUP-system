@@ -77,6 +77,7 @@ namespace VivuqeQRSystem.Models
         public IFormFile? LogoFile { get; set; }
 
         public int? FoodTruckMealQuestionId { get; set; }
+        public bool FoodTruckVotersOnly { get; set; }
 
         public virtual ICollection<Senior> Seniors { get; set; } = new List<Senior>();
     }

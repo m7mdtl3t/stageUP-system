@@ -63,6 +63,9 @@ namespace VivuqeQRSystem.Migrations
                     b.Property<int?>("FoodTruckMealQuestionId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("FoodTruckVotersOnly")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("INTEGER");
 
@@ -858,6 +861,9 @@ namespace VivuqeQRSystem.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("EventId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("FoodTruckExcludedEventId")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("Name")

@@ -48,10 +48,26 @@ public class FoodTruckController(ApplicationDbContext db) : Controller
         foreach (var phone in sharedPhones)
             meals.Remove(phone);
 
-        return View(new FoodTruckViewModel(evt, questions, mealOptions, seniors.Select(s => new FoodTruckSenior(
-            s.SeniorId, s.Name, meals.GetValueOrDefault(PhoneNumberNormalizer.Normalize(s.PhoneNumber)),
-            activeDeliveries.GetValueOrDefault(s.SeniorId))).ToArray(), menu, orders,
-            orders.FirstOrDefault(o => o.Number == orderNumber), deliveries.Where(d => d.VoidedAtUtc != null).ToArray()));
+        var visible = new List<FoodTruckSenior>();
+        var hidden = new List<FoodTruckSenior>();
+        foreach (var senior in seniors)
+        {
+            var entry = new FoodTruckSenior(senior.SeniorId, senior.Name,
+                meals.GetValueOrDefault(PhoneNumberNormalizer.Normalize(senior.PhoneNumber)),
+                activeDeliveries.GetValueOrDefault(senior.SeniorId), senior.FoodTruckExcludedEventId == eventId);
+            if (entry.IsManuallyExcluded || (evt.FoodTruckVotersOnly && entry.Meal == null))
+            {
+                if (User.IsInRole("Admin")) hidden.Add(entry);
+            }
+            else
+            {
+                visible.Add(entry);
+            }
+        }
+
+        return View(new FoodTruckViewModel(evt, questions, mealOptions, visible.ToArray(), menu, orders,
+            orders.FirstOrDefault(o => o.Number == orderNumber), deliveries.Where(d => d.VoidedAtUtc != null).ToArray(),
+            hidden.ToArray()));
     }
 
     [HttpPost, Authorize(Roles = "Admin")]
@@ -65,6 +81,28 @@ public class FoodTruckController(ApplicationDbContext db) : Controller
         return Back(eventId, "Meal source saved.");
     }
 
+    [HttpPost, Authorize(Roles = "Admin")]
+    public async Task<IActionResult> SetVotersOnly(int eventId, bool votersOnly)
+    {
+        if (!ModelState.IsValid) return BadRequest();
+        var updated = await db.Events.Where(e => e.EventId == eventId && (!votersOnly ||
+            db.PollQuestions.Any(q => q.Id == e.FoodTruckMealQuestionId && q.Poll.EventId == e.EventId)))
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.FoodTruckVotersOnly, votersOnly));
+        return Back(eventId, updated == 0 ? "اربط سؤال الوجبات الأول." :
+            votersOnly ? "القائمة بتعرض اللي اختاروا وجبة فقط." : "القائمة بتعرض كل الأسماء المتاحة.");
+    }
+
+    [HttpPost, Authorize(Roles = "Admin")]
+    public async Task<IActionResult> SetSeniorExcluded(int eventId, int seniorId, bool excluded)
+    {
+        if (!ModelState.IsValid) return BadRequest();
+        int? excludedEventId = excluded ? eventId : null;
+        var updated = await db.Seniors.Where(s => s.SeniorId == seniorId && s.EventId == eventId)
+            .ExecuteUpdateAsync(s => s.SetProperty(s => s.FoodTruckExcludedEventId, excludedEventId));
+        if (updated == 0) return NotFound();
+        return Back(eventId, excluded ? "تم استبعاد الاسم من قائمة التسليم." : "تم إلغاء الاستبعاد اليدوي.");
+    }
+
     [HttpPost]
     public async Task<IActionResult> DeliverMeal(int eventId, int seniorId, int? optionId)
     {
@@ -74,6 +112,7 @@ public class FoodTruckController(ApplicationDbContext db) : Controller
         if (evt == null) return NotFound();
         var senior = await db.Seniors.AsNoTracking().SingleOrDefaultAsync(s => s.EventId == eventId && s.SeniorId == seniorId);
         if (senior == null) return NotFound();
+        if (senior.FoodTruckExcludedEventId == eventId) return Back(eventId, "الاسم مستبعد من قائمة التسليم.");
 
         if (await db.FoodTruckDeliveries.AnyAsync(d => d.EventId == eventId && d.SeniorId == seniorId && d.VoidedAtUtc == null))
             return Back(eventId, "This senior has already received a meal.");
@@ -84,6 +123,8 @@ public class FoodTruckController(ApplicationDbContext db) : Controller
             .Where(s => s.EventId == eventId && s.SeniorId != seniorId).Select(s => s.PhoneNumber).ToListAsync())
             .Any(other => PhoneNumberNormalizer.Normalize(other) == phone);
         var requested = sharesNumber ? null : (await MealChoices(question)).GetValueOrDefault(phone);
+        if (evt.FoodTruckVotersOnly && requested == null)
+            return Back(eventId, "مفيش اختيار وجبة مرتبط بالاسم ده.");
         var delivered = optionId.HasValue
             ? question?.Options.FirstOrDefault(o => o.Id == optionId.Value)?.Text
             : requested;
