@@ -37,8 +37,6 @@ builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.C
         options.Events.OnValidatePrincipal = async context =>
         {
             var issuedUtc = context.Properties.IssuedUtc;
-            if (issuedUtc.HasValue && DateTimeOffset.UtcNow - issuedUtc.Value < TimeSpan.FromMinutes(5))
-                return;
 
             var idValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
             if (!int.TryParse(idValue, out var userId))
@@ -72,8 +70,11 @@ builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.Cookies.C
             identity.AddClaim(new Claim("FullName", string.IsNullOrWhiteSpace(user.FullName) ? user.Username : user.FullName));
             identity.AddClaims(AppPermissions.CreateClaims(user));
 
-            context.Properties.IssuedUtc = DateTimeOffset.UtcNow;
-            context.ShouldRenew = true;
+            if (!issuedUtc.HasValue || DateTimeOffset.UtcNow - issuedUtc.Value >= TimeSpan.FromMinutes(5))
+            {
+                context.Properties.IssuedUtc = DateTimeOffset.UtcNow;
+                context.ShouldRenew = true;
+            }
         };
     });
 
@@ -188,6 +189,32 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
     app.UseHttpsRedirection();
 }
+app.UseRouting();
+
+app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    if (context.User.IsInRole("FoodTruck"))
+    {
+        var action = context.GetEndpoint()?.Metadata
+            .GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>();
+        var path = context.Request.Path.Value;
+        var isWorkstationAsset = path is "/css/food-truck.css" or "/js/food-truck.js"
+            or "/lib/bootstrap/dist/css/bootstrap.rtl.min.css";
+        if (!isWorkstationAsset && action?.ControllerName != "FoodTruck" &&
+            !(action?.ControllerName == "Account" && action.ActionName == "Logout"))
+        {
+            if (HttpMethods.IsGet(context.Request.Method) &&
+                (context.Request.Path == "/" || context.Request.Path == "/Account/Login"))
+                context.Response.Redirect(context.Request.PathBase + "/FoodTruck/Workstation");
+            else
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+    }
+
+    await next(context);
+});
 app.UseStaticFiles();
 
 // Event logos are uploaded at runtime. In production they must live on the
@@ -203,9 +230,6 @@ if (!app.Environment.IsDevelopment())
     });
 }
 
-app.UseRouting();
-
-app.UseAuthentication();
 app.UseAuthorization();
 
 // Custom route for SAS Fun Day landing page

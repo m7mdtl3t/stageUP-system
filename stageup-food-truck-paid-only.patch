@@ -1,0 +1,79 @@
+--- a/Controllers/FoodTruckController.cs
++++ b/Controllers/FoodTruckController.cs
+@@ -14,8 +14,6 @@
+ [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+ public class FoodTruckController(ApplicationDbContext db) : Controller
+ {
+-    public static readonly string[] PaymentMethods = ["Cash", "Card", "Transfer"];
+-
+     [Authorize(Roles = "FoodTruck")]
+     public async Task<IActionResult> Workstation()
+     {
+@@ -173,12 +171,12 @@
+ 
+     [HttpPost]
+     public async Task<IActionResult> CreateOrder(int eventId, Guid requestId, string? customerName,
+-        string? paymentMethod, Dictionary<int, int> quantities)
++        Dictionary<int, int> quantities)
+     {
+         if (!ModelState.IsValid || requestId == Guid.Empty || customerName?.Trim().Length > 100 ||
+-            !PaymentMethods.Contains(paymentMethod) || quantities.Count == 0 ||
++            quantities.Count == 0 ||
+             quantities.Values.Any(q => q is < 0 or > 99))
+-            return Back(eventId, "Check the customer name, payment method and quantities.", "sales");
++            return Back(eventId, "Check the customer name and quantities.", "sales");
+ 
+         await using var transaction = await db.Database.BeginTransactionAsync();
+         if (!await AccessibleEvents().AnyAsync(e => e.EventId == eventId)) return NotFound();
+@@ -199,7 +197,7 @@
+         var order = new FoodTruckOrder
+         {
+             EventId = eventId, Number = (lastNumber ?? 0) + 1, RequestId = requestId, CustomerName = customerName?.Trim(),
+-            PaymentMethod = paymentMethod!, ItemsJson = JsonSerializer.Serialize(items), TotalPiasters = (int)total,
++            PaymentMethod = "Cash", ItemsJson = JsonSerializer.Serialize(items), TotalPiasters = (int)total,
+             OrderedAtUtc = DateTime.UtcNow, OrderedBy = Actor
+         };
+         db.FoodTruckOrders.Add(order);
+--- a/Views/FoodTruck/_Sales.cshtml
++++ b/Views/FoodTruck/_Sales.cshtml
+@@ -10,7 +10,6 @@
+     var today = EgyptTime.FromUtc(DateTime.UtcNow).Date;
+     var todaysOrders = Model.Orders.Where(o => EgyptTime.FromUtc(o.OrderedAtUtc).Date == today).ToArray();
+     var todaysDeliveries = Model.Seniors.Count(s => s.Delivery is { } delivery && EgyptTime.FromUtc(delivery.DeliveredAtUtc).Date == today);
+-    var paymentLabels = new Dictionary<string, string> { ["Cash"] = "كاش", ["Card"] = "بطاقة", ["Transfer"] = "تحويل" };
+     string Money(long piasters) => (piasters / 100m).ToString("0.00") + " ج.م";
+ }
+ 
+@@ -27,7 +26,7 @@
+                 <li>@item.Quantity × @item.Name · @Money((long)item.Quantity * item.UnitPricePiasters)</li>
+             }
+         </ul>
+-        <strong>@Money(receipt.TotalPiasters) · @paymentLabels.GetValueOrDefault(receipt.PaymentMethod, receipt.PaymentMethod)</strong>
++        <strong>@Money(receipt.TotalPiasters) · تم الدفع</strong>
+         @if (receipt.DeliveredAtUtc is DateTime deliveredAt)
+         {
+             <p class="truck-done">استلم الساعة @EgyptTime.FromUtc(deliveredAt).ToString("HH:mm") · @receipt.DeliveredBy</p>
+@@ -82,10 +81,6 @@
+             </div>
+                 <label for="food-customer">اسم العميل (اختياري)</label>
+                 <input id="food-customer" name="customerName" class="form-control mb-3" maxlength="100" />
+-                <label for="food-payment">طريقة الدفع</label>
+-                <select id="food-payment" name="paymentMethod" class="form-select mb-3" required>
+-                    @foreach (var payment in paymentLabels) { <option value="@payment.Key">@payment.Value</option> }
+-                </select>
+                 <div class="truck-checkout">
+                     <div><span>الإجمالي</span><strong id="food-total" aria-live="polite">0.00 ج.م</strong></div>
+                     <button class="truck-primary" type="submit">تسجيل البيع</button>
+@@ -119,12 +114,6 @@
+     <section class="truck-panel">
+         <h2>ملخص اليوم</h2>
+         <p>@todaysOrders.Length طلب · @todaysDeliveries وجبة سينيور اتوزعت · @Money(todaysOrders.Sum(o => (long)o.TotalPiasters)) مبيعات</p>
+-        <ul class="truck-tallies">
+-            @foreach (var payment in paymentLabels)
+-            {
+-                <li>@payment.Value <strong>@Money(todaysOrders.Where(o => o.PaymentMethod == payment.Key).Sum(o => (long)o.TotalPiasters))</strong></li>
+-            }
+-        </ul>
+     </section>
+     <details class="truck-panel" open="@(standard.Any(c => c.Item == null))">
+         <summary>إدارة قائمة البيع</summary>

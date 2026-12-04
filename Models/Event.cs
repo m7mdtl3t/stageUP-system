@@ -76,6 +76,8 @@ namespace VivuqeQRSystem.Models
         [Display(Name = "Upload Logo")]
         public IFormFile? LogoFile { get; set; }
 
+        public int? FoodTruckMealQuestionId { get; set; }
+
         public virtual ICollection<Senior> Seniors { get; set; } = new List<Senior>();
     }
 }

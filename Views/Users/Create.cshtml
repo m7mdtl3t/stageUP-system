@@ -37,17 +37,19 @@
                         <select asp-for="Role" class="form-select" id="roleSelect">
                             <option value="User">User (Read Only - All Events)</option>
                             <option value="Senior">Senior (Read Only - Specific Event)</option>
+                            <option value="FoodTruck">Food Truck (Assigned Event Only)</option>
                             <option value="Admin">Admin (Full Access)</option>
                         </select>
                         <span asp-validation-for="Role" class="text-danger"></span>
                     </div>
 
                     <div class="mb-4" id="eventSection">
-                        <label asp-for="AssignedEventId" class="form-label">Senior's Event</label>
+                        <label asp-for="AssignedEventId" class="form-label">Assigned Event</label>
                         <select asp-for="AssignedEventId" class="form-select" asp-items="@(new SelectList(ViewBag.Events, "EventId", "Name"))">
                             <option value="">-- Select Event --</option>
                         </select>
-                        <div class="form-text">Only Senior accounts need a specific event. User accounts can access every active event.</div>
+                        <span asp-validation-for="AssignedEventId" class="text-danger"></span>
+                        <div class="form-text">Senior and Food Truck accounts are assigned to one event.</div>
                     </div>
 
                     <div class="form-check form-switch mb-4">
@@ -94,7 +96,9 @@
             var checks = document.getElementById('financePermissionChecks');
             var note = document.getElementById('adminPermissionsNote');
             var isAdmin = roleSelect.value === 'Admin';
-            eventSection.style.display = roleSelect.value === 'Senior' ? 'block' : 'none';
+            var isFoodTruck = roleSelect.value === 'FoodTruck';
+            eventSection.style.display = roleSelect.value === 'Senior' || isFoodTruck ? 'block' : 'none';
+            document.getElementById('permissionsSection').hidden = isFoodTruck;
             checks.hidden = isAdmin;
             note.hidden = !isAdmin;
         }

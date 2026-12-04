@@ -1,0 +1,169 @@
+@model FoodTruckViewModel
+@{
+    var eventId = Model.Event.EventId;
+    var standard = FoodTruckMenuItem.StandardNames.Select(name => (Name: name, Item: Model.Menu
+        .Where(m => m.StandardName == name)
+        .OrderBy(m => m.Id).FirstOrDefault())).ToArray();
+    var standardIds = standard.Select(m => m.Item?.Id).ToHashSet();
+    var extras = Model.Menu.Where(m => !m.IsDeleted && !standardIds.Contains(m.Id)).ToArray();
+    var visibleStandard = standard.Where(c => c.Item?.IsDeleted != true).ToArray();
+    var cards = visibleStandard.Select(c => (Name: c.Item?.Name ?? c.Name, c.Item)).Concat(extras.Where(m => m.IsActive).Select(m => (m.Name, Item: (FoodTruckMenuItem?)m)));
+    var today = EgyptTime.FromUtc(DateTime.UtcNow).Date;
+    var todaysOrders = Model.Orders.Where(o => EgyptTime.FromUtc(o.OrderedAtUtc).Date == today).ToArray();
+    var todaysDeliveries = Model.Seniors.Count(s => s.Delivery is { } delivery && EgyptTime.FromUtc(delivery.DeliveredAtUtc).Date == today);
+    string Money(long piasters) => (piasters / 100m).ToString("0.00") + " ج.م";
+}
+
+@if (Model.SelectedOrder is { } receipt)
+{
+    <section class="truck-panel truck-receipt">
+        <div class="truck-order-number" dir="ltr">#@receipt.Number.ToString("000")</div>
+        <h2>@(receipt.DeliveredAtUtc.HasValue ? "تم التسليم" : receipt.ReadyAtUtc.HasValue ? "جاهز للاستلام" : "قيد التجهيز")</h2>
+        @if (!string.IsNullOrWhiteSpace(receipt.CustomerName)) { <p dir="auto">@receipt.CustomerName</p> }
+        <p>وقت الطلب @EgyptTime.FromUtc(receipt.OrderedAtUtc).ToString("dd/MM HH:mm")</p>
+        <ul>
+            @foreach (var item in receipt.Items)
+            {
+                <li>@item.Quantity × @item.Name · @Money((long)item.Quantity * item.UnitPricePiasters)</li>
+            }
+        </ul>
+        <strong>@Money(receipt.TotalPiasters) · تم الدفع</strong>
+        @if (receipt.DeliveredAtUtc is DateTime deliveredAt)
+        {
+            <p class="truck-done">استلم الساعة @EgyptTime.FromUtc(deliveredAt).ToString("HH:mm") · @receipt.DeliveredBy</p>
+        }
+        else
+        {
+            <p>العميل يرجع برقم الطلب عند الاستلام.</p>
+            @if (receipt.ReadyAtUtc == null)
+            {
+                <form asp-action="MarkReady" asp-route-eventId="@eventId" asp-route-orderId="@receipt.Id" method="post">
+                    <button class="truck-primary">جاهز للاستلام</button>
+                </form>
+            }
+            else
+            {
+                <form asp-action="DeliverOrder" asp-route-eventId="@eventId" asp-route-orderId="@receipt.Id" method="post">
+                    <button class="truck-primary">تم التسليم</button>
+                </form>
+            }
+        }
+        <a href="#new-order">طلب جديد</a> · <a href="#order-queue">استلام طلب</a>
+    </section>
+}
+
+<nav class="truck-actions" aria-label="البيع"><a href="#new-order">طلب جديد</a><a href="#order-queue">استلام طلب</a></nav>
+<div class="truck-grid">
+    <section class="truck-panel" id="new-order">
+        <h2>طلب جديد</h2>
+        <form asp-action="CreateOrder" asp-route-eventId="@eventId" method="post" id="food-sale">
+            <input name="requestId" type="hidden" value="@Guid.NewGuid()" />
+            <div class="truck-product-grid mb-3">
+                @foreach (var card in cards)
+                {
+                    var item = card.Item;
+                    <div class="truck-product">
+                        <button type="button" class="truck-product-add"
+                                data-quantity-step="1" data-quantity-id="qty-@item?.Id"
+                                disabled="@(item is not { IsActive: true })">
+                            @if (item is { HasImage: true })
+                            {
+                                <img class="truck-product-image" src="@Url.Action("MenuImage", new { eventId, itemId = item.Id })"
+                                     alt="" loading="lazy" decoding="async" />
+                            }
+                            <strong>@card.Name</strong>
+                            <span>@(item == null ? "السعر لسه متحددش" : item.IsActive ? Money(item.PricePiasters) : "غير متاح")</span>
+                        </button>
+                        @if (item is { IsActive: true })
+                        {
+                            <div class="truck-product-quantity">
+                                <button type="button" class="truck-secondary" data-quantity-step="-1" data-quantity-id="qty-@item.Id" aria-label="تقليل كمية @card.Name">−</button>
+                                <input id="qty-@item.Id" aria-label="كمية @card.Name" name="quantities[@item.Id]" type="number" min="0" max="99" value="0" class="form-control truck-quantity" data-price="@item.PricePiasters" />
+                                <button type="button" class="truck-secondary" data-quantity-step="1" data-quantity-id="qty-@item.Id" aria-label="زيادة كمية @card.Name">+</button>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+                <label for="food-customer">اسم العميل (اختياري)</label>
+                <input id="food-customer" name="customerName" class="form-control mb-3" maxlength="100" />
+                <div class="truck-checkout">
+                    <div><span>الإجمالي</span><strong id="food-total" aria-live="polite">0.00 ج.م</strong></div>
+                    <button class="truck-primary" type="submit">تسجيل البيع</button>
+                </div>
+        </form>
+    </section>
+    <section class="truck-panel" id="order-queue">
+        <h2>استلام طلب</h2>
+        <label for="order-search">ابحث برقم الطلب أو الاسم</label>
+        <input id="order-search" type="search" class="form-control" data-filter-list="order-list" />
+        <p data-empty-for="order-list" hidden>مفيش طلب مطابق.</p>
+        <div id="order-list" class="truck-rows">
+            @foreach (var order in Model.Orders.OrderBy(o => o.DeliveredAtUtc.HasValue).ThenByDescending(o => o.Number))
+            {
+                <article class="truck-row" data-filter-text="#@order.Number.ToString("000") @order.Number @order.CustomerName">
+                    <div>
+                        <strong dir="ltr">#@order.Number.ToString("000")</strong> @order.CustomerName
+                        <div class="@(order.DeliveredAtUtc.HasValue ? "truck-done" : "")">
+                            @(order.DeliveredAtUtc.HasValue ? "اتسلّم" : order.ReadyAtUtc.HasValue ? "جاهز" : "قيد التجهيز")
+                            @if (order.DeliveredAtUtc is DateTime collectedAt) { <span> · @EgyptTime.FromUtc(collectedAt).ToString("HH:mm")</span> }
+                        </div>
+                    </div>
+                    <a class="truck-secondary" asp-action="Index" asp-route-eventId="@eventId" asp-route-tab="sales" asp-route-orderNumber="@order.Number">عرض الطلب</a>
+                </article>
+            }
+        </div>
+    </section>
+</div>
+@if (User.IsInRole("Admin"))
+{
+    <section class="truck-panel">
+        <h2>ملخص اليوم</h2>
+        <p>@todaysOrders.Length طلب · @todaysDeliveries وجبة سينيور اتوزعت · @Money(todaysOrders.Sum(o => (long)o.TotalPiasters)) مبيعات</p>
+    </section>
+    <details class="truck-panel" open="@(visibleStandard.Any(c => c.Item == null))">
+        <summary>إدارة قائمة البيع</summary>
+        <div class="truck-rows">
+            @foreach (var card in visibleStandard.Concat(extras.Select(m => (m.Name, Item: (FoodTruckMenuItem?)m))))
+            {
+                var priceId = "price-" + (card.Item?.Id.ToString() ?? Array.IndexOf(FoodTruckMenuItem.StandardNames.ToArray(), card.Name).ToString() + "-standard");
+                <form asp-action="SaveMenuItem" asp-route-eventId="@eventId" method="post" enctype="multipart/form-data" class="truck-row">
+                    <input type="hidden" name="itemId" value="@card.Item?.Id" />
+                    <input type="hidden" name="standardName" value="@card.Name" />
+                    <label for="name-@priceId">اسم الصنف</label>
+                    <input id="name-@priceId" name="name" class="form-control" value="@(card.Item?.Name ?? card.Name)" maxlength="100" required />
+                    <label for="@priceId">السعر بالجنيه</label>
+                    <input id="@priceId" name="price" type="number" min=".01" max="100000" step=".01" class="form-control truck-quantity"
+                           value="@(card.Item == null ? null : (card.Item.PricePiasters / 100m).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))" required />
+                    <label for="image-@priceId">صورة الصنف (اختياري)</label>
+                    <input id="image-@priceId" name="image" type="file" class="form-control"
+                           accept="image/jpeg,image/png,image/webp" aria-describedby="image-help-@priceId" />
+                    <small id="image-help-@priceId">JPG أو PNG أو WebP · حتى 2 MB</small>
+                    <button class="truck-primary">حفظ الصنف</button>
+                </form>
+                <form asp-action="DeleteMenuItem" asp-route-eventId="@eventId" method="post"
+                      onsubmit="return confirm('حذف الصنف من قائمة البيع؟');">
+                    <input type="hidden" name="itemId" value="@card.Item?.Id" />
+                    <input type="hidden" name="standardName" value="@card.Name" />
+                    <button class="truck-remove" type="submit">حذف @(card.Item?.Name ?? card.Name)</button>
+                </form>
+            }
+        </div>
+        <form asp-action="AddMenuItem" asp-route-eventId="@eventId" method="post" class="truck-actions mt-3">
+            <label for="menu-name">الصنف</label>
+            <input id="menu-name" name="name" class="form-control" maxlength="100" required />
+            <label for="menu-price">السعر بالجنيه</label>
+            <input id="menu-price" name="price" class="form-control" type="number" min=".01" max="100000" step=".01" required />
+            <button class="truck-primary">إضافة الصنف</button>
+        </form>
+        <div class="truck-rows">
+            @foreach (var item in Model.Menu.Where(m => !m.IsDeleted))
+            {
+                <form asp-action="SetMenuItemActive" asp-route-eventId="@eventId" asp-route-itemId="@item.Id" method="post" class="truck-row">
+                    <span>@item.Name · @Money(item.PricePiasters)</span>
+                    <button name="active" value="@(item.IsActive ? "false" : "true")" class="truck-secondary">@(item.IsActive ? "إيقاف البيع" : "إتاحة للبيع")</button>
+                </form>
+            }
+        </div>
+    </details>
+}

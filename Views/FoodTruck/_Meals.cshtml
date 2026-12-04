@@ -1,0 +1,92 @@
+@model FoodTruckViewModel
+@{
+    var eventId = Model.Event.EventId;
+    var delivered = Model.Seniors.Count(s => s.Delivery != null);
+}
+
+@if (User.IsInRole("Admin"))
+{
+    <details class="truck-panel">
+        <summary>ربط سؤال اختيار الوجبة</summary>
+        <form asp-action="SetMealQuestion" asp-route-eventId="@eventId" method="post" class="truck-actions mt-3">
+            <label for="meal-question">سؤال الوجبات من تصويت الفعالية</label>
+            <select id="meal-question" name="questionId" class="form-select">
+                <option value="">اختار سؤال</option>
+                @foreach (var question in Model.Questions)
+                {
+                    <option value="@question.Id" selected="@(Model.Event.FoodTruckMealQuestionId == question.Id)">@question.Label</option>
+                }
+            </select>
+            <button class="truck-primary">حفظ</button>
+        </form>
+    </details>
+}
+
+<section class="truck-panel">
+    <h2>تسليم وجبات السينيورز</h2>
+    <p class="truck-counts"><strong>@delivered استلموا</strong> <span>@(Model.Seniors.Length - delivered) لسه</span></p>
+    @if (Model.MealOptions.Length == 0)
+    {
+        <p>اربط سؤال الوجبات بالصفحة عشان تبدأ تسجيل التسليم.</p>
+    }
+    else
+    {
+        <ul class="truck-tallies">
+            @foreach (var option in Model.MealOptions)
+            {
+                <li>@option.Text <strong>@Model.Seniors.Count(s => s.Delivery == null && s.Meal == option.Text)</strong></li>
+            }
+        </ul>
+    }
+    <label for="senior-search">ابحث عن سينيور</label>
+    <input id="senior-search" type="search" class="form-control" data-filter-list="senior-list" autocomplete="off" />
+    <p data-empty-for="senior-list" hidden>مفيش اسم مطابق.</p>
+    <div id="senior-list" class="truck-rows">
+        @foreach (var senior in Model.Seniors)
+        {
+            <article data-filter-text="@senior.Name" class="truck-row">
+                <div>
+                    <strong dir="auto">@senior.Name</strong>
+                    <div>@(senior.Meal ?? "مفيش اختيار مرتبط")</div>
+                    @if (senior.Delivery is { } delivery)
+                    {
+                        <div class="truck-done">تم التسليم · @delivery.DeliveredMeal · @EgyptTime.FromUtc(delivery.DeliveredAtUtc).ToString("HH:mm") · @delivery.DeliveredBy</div>
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <details>
+                                <summary>إلغاء تسجيل التسليم</summary>
+                                <form asp-action="VoidMeal" asp-route-eventId="@eventId" asp-route-deliveryId="@delivery.Id" method="post" class="truck-actions">
+                                    <label for="void-@delivery.Id">سبب الإلغاء</label>
+                                    <input id="void-@delivery.Id" name="reason" maxlength="250" class="form-control" required />
+                                    <button class="truck-secondary">إلغاء التسليم</button>
+                                </form>
+                            </details>
+                        }
+                    }
+                </div>
+                @if (senior.Delivery == null && Model.MealOptions.Length > 0)
+                {
+                    <form asp-action="DeliverMeal" asp-route-eventId="@eventId" asp-route-seniorId="@senior.Id" method="post" class="truck-actions">
+                        <select name="optionId" class="form-select" aria-label="الوجبة المسلّمة لـ @senior.Name" required="@(senior.Meal == null)">
+                            <option value="">@(senior.Meal == null ? "اختار الوجبة" : "الوجبة المختارة")</option>
+                            @foreach (var option in Model.MealOptions) { <option value="@option.Id">@option.Text</option> }
+                        </select>
+                        <button class="truck-primary">تأكيد التسليم</button>
+                    </form>
+                }
+            </article>
+        }
+    </div>
+</section>
+@if (User.IsInRole("Admin") && Model.VoidedDeliveries.Length > 0)
+{
+    <details class="truck-panel">
+        <summary>سجل إلغاء التسليم</summary>
+        <ul class="mt-3">
+            @foreach (var item in Model.VoidedDeliveries)
+            {
+                <li>@item.SeniorName · @item.DeliveredMeal · @item.VoidedBy · @EgyptTime.FromUtc(item.VoidedAtUtc!.Value).ToString("dd/MM HH:mm") · @item.VoidReason</li>
+            }
+        </ul>
+    </details>
+}

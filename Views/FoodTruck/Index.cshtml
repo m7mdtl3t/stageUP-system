@@ -1,0 +1,29 @@
+@model FoodTruckViewModel
+@{
+    ViewData["Title"] = "Food Truck";
+    var eventId = Model.Event.EventId;
+    var staff = User.IsInRole("FoodTruck");
+    if (staff) { Layout = "_FoodTruckLayout"; }
+    var sales = Context.Request.Query["tab"].ToString() == "sales";
+}
+<link rel="stylesheet" href="~/css/food-truck.css" asp-append-version="true" />
+<div class="truck @(sales ? "truck-sales" : "truck-meals")">
+    <header class="truck-header">
+        @if (staff) { <div dir="auto">@Model.Event.Name</div> }
+        else { <a asp-controller="Events" asp-action="Details" asp-route-id="@eventId">@Model.Event.Name</a> }
+        <h1>Food Truck</h1>
+    </header>
+    <nav class="truck-tabs" aria-label="Food Truck">
+        <a asp-action="Index" asp-route-eventId="@eventId" asp-route-tab="meals" class="truck-tab-meals" aria-current="@(!sales ? "page" : null)">تسليم الوجبات</a>
+        <a asp-action="Index" asp-route-eventId="@eventId" asp-route-tab="sales" class="truck-tab-sales" aria-current="@(sales ? "page" : null)">البيع والاستلام</a>
+    </nav>
+    @if (TempData["FoodTruckMessage"] is string message)
+    {
+        <div class="truck-notice" role="status">@message</div>
+    }
+    <div dir="rtl" lang="ar">
+        @if (sales) { <partial name="_Sales" model="Model" /> }
+        else { <partial name="_Meals" model="Model" /> }
+    </div>
+</div>
+<script src="~/js/food-truck.js" asp-append-version="true" defer></script>

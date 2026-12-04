@@ -34,6 +34,12 @@
     <div class="event-action-bar d-flex gap-2">
         @if (User.IsInRole("Admin"))
         {
+            <a class="btn btn-outline-light" asp-controller="FoodTruck" asp-action="Index" asp-route-eventId="@Model.EventId">
+                <i class="fas fa-utensils me-1" aria-hidden="true"></i>Food Truck
+            </a>
+        }
+        @if (User.IsInRole("Admin"))
+        {
             <form asp-controller="GuestQrExport" asp-action="Export" asp-route-eventId="@Model.EventId" method="post" class="d-inline">
                 <button type="submit" class="btn btn-outline-light">
                     <i class="fas fa-qrcode me-1"></i>Download Guest QRs

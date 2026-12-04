@@ -26,9 +26,25 @@ namespace VivuqeQRSystem.Data
         public DbSet<GuestPhoneCheckIn> GuestPhoneCheckIns { get; set; }
         public DbSet<ScannerActivityLog> ScannerActivityLogs { get; set; }
 
+        public DbSet<FoodTruckMenuItem> FoodTruckMenuItems { get; set; }
+        public DbSet<FoodTruckMenuImage> FoodTruckMenuImages { get; set; }
+        public DbSet<FoodTruckDelivery> FoodTruckDeliveries { get; set; }
+        public DbSet<FoodTruckOrder> FoodTruckOrders { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<FoodTruckMenuImage>().HasOne(i => i.MenuItem).WithOne()
+                .HasForeignKey<FoodTruckMenuImage>(i => i.FoodTruckMenuItemId);
+            modelBuilder.Entity<FoodTruckDelivery>()
+                .HasIndex(d => new { d.EventId, d.SeniorId })
+                .IsUnique().HasFilter("VoidedAtUtc IS NULL");
+            modelBuilder.Entity<FoodTruckOrder>()
+                .HasIndex(o => new { o.EventId, o.Number }).IsUnique();
+            modelBuilder.Entity<FoodTruckOrder>()
+                .HasIndex(o => new { o.EventId, o.RequestId }).IsUnique();
+
 
             // Configure Senior entity
             modelBuilder.Entity<Senior>(entity =>

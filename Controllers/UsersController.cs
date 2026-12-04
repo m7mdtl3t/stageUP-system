@@ -14,7 +14,7 @@ namespace VivuqeQRSystem.Controllers
         private readonly ApplicationDbContext _context;
         private readonly IAuditService _auditService;
         private readonly IPasswordHasher<User> _passwordHasher;
-        private static readonly string[] AllowedRoles = ["Admin", "User", "Senior"];
+        private static readonly string[] AllowedRoles = ["Admin", "User", "Senior", "FoodTruck"];
 
         public UsersController(ApplicationDbContext context, IAuditService auditService, IPasswordHasher<User> passwordHasher)
         {
@@ -100,6 +100,7 @@ namespace VivuqeQRSystem.Controllers
                 ModelState.AddModelError(nameof(Models.User.Role), "Invalid role.");
             if (string.IsNullOrWhiteSpace(user.FullName))
                 ModelState.AddModelError(nameof(Models.User.FullName), "Employee name is required.");
+            await ValidateFoodTruckEvent(user);
 
             if (ModelState.IsValid)
             {
@@ -155,6 +156,7 @@ namespace VivuqeQRSystem.Controllers
                 ModelState.AddModelError(nameof(Models.User.Role), "Invalid role.");
             if (string.IsNullOrWhiteSpace(user.FullName))
                 ModelState.AddModelError(nameof(Models.User.FullName), "Employee name is required.");
+            await ValidateFoodTruckEvent(user);
 
             var currentUsername = User.Identity?.Name;
             if (string.Equals(existing.Username, currentUsername, StringComparison.OrdinalIgnoreCase))
@@ -221,10 +223,24 @@ namespace VivuqeQRSystem.Controllers
             return RedirectToAction(nameof(Index));
         }
 
+        private async Task ValidateFoodTruckEvent(User user)
+        {
+            if (user.Role == "FoodTruck" && !await _context.Events.AnyAsync(e => e.EventId == user.AssignedEventId))
+                ModelState.AddModelError(nameof(Models.User.AssignedEventId), "Select an event for this Food Truck account.");
+        }
+
         private static void NormalizePermissions(User user)
         {
-            if (user.Role != "Senior")
+            if (user.Role != "Senior" && user.Role != "FoodTruck")
                 user.AssignedEventId = null;
+
+            if (user.Role == "FoodTruck")
+            {
+                user.CanAddFinance = false;
+                user.CanViewFinance = false;
+                user.CanManageFinance = false;
+                return;
+            }
 
             if (user.Role == "Admin")
             {

@@ -116,6 +116,9 @@ namespace VivuqeQRSystem.Controllers
 
             await _auditService.LogAsync("Login", "User", user.Id.ToString(), $"User '{user.Username}' logged in successfully");
 
+            if (user.Role == "FoodTruck")
+                return RedirectToAction("Workstation", "FoodTruck");
+
             if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
             {
                 return Redirect(returnUrl);

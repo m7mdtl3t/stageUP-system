@@ -1,0 +1,2820 @@
+--- a/Controllers/FoodTruckController.cs
++++ b/Controllers/FoodTruckController.cs
+@@ -114,37 +114,98 @@
+     }
+ 
+     [HttpPost, Authorize(Roles = "Admin")]
+-    public async Task<IActionResult> SetMenuPrice(int eventId, int? itemId, string? standardName, decimal price)
+-    {
+-        if (!ModelState.IsValid || price is <= 0 or > 100000 || decimal.Round(price, 2) != price)
+-            return Back(eventId, "Enter a valid EGP price.", "sales");
++    public async Task<IActionResult> SaveMenuItem(int eventId, int? itemId, string? standardName, string? name, decimal price, IFormFile? image)
++    {
++        if (!ModelState.IsValid || string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100 ||
++            price is <= 0 or > 100000 || decimal.Round(price, 2) != price)
++            return Back(eventId, "Enter an item name and a valid EGP price.", "sales");
++
++        byte[]? imageBytes = null;
++        string? imageType = null;
++        if (image != null)
++        {
++            if (image.Length is <= 0 or > 2_000_000)
++                return Back(eventId, "Choose an image under 2 MB.", "sales");
++            await using var stream = new MemoryStream();
++            await image.CopyToAsync(stream, HttpContext.RequestAborted);
++            imageBytes = stream.ToArray();
++            imageType = GetImageType(imageBytes);
++            if (imageType == null)
++                return Back(eventId, "Choose a PNG, JPEG or WebP image.", "sales");
++        }
+ 
+         await using var transaction = await db.Database.BeginTransactionAsync();
+         if (!await AccessibleEvents().AnyAsync(e => e.EventId == eventId)) return NotFound();
+-        var items = await db.FoodTruckMenuItems.Where(m => m.EventId == eventId).OrderBy(m => m.Id).ToListAsync();
+-        FoodTruckMenuItem? item;
++        var item = await ResolveMenuItem(eventId, itemId, standardName);
++        if (item == null || item.IsDeleted) return NotFound();
++
++        item.Name = name.Trim();
++        item.PricePiasters = (int)(price * 100);
++        if (item.Id == 0) db.FoodTruckMenuItems.Add(item);
++        if (imageBytes != null)
++        {
++            var stored = item.Id == 0 ? null : await db.FoodTruckMenuImages.FindAsync(item.Id);
++            if (stored == null)
++            {
++                stored = new FoodTruckMenuImage { MenuItem = item };
++                db.FoodTruckMenuImages.Add(stored);
++            }
++            stored.Data = imageBytes;
++            stored.ContentType = imageType!;
++            item.HasImage = true;
++        }
++        await db.SaveChangesAsync();
++        await transaction.CommitAsync();
++        return Back(eventId, "Menu item saved.", "sales");
++    }
++
++    [HttpPost, Authorize(Roles = "Admin")]
++    public async Task<IActionResult> DeleteMenuItem(int eventId, int? itemId, string? standardName)
++    {
++        await using var transaction = await db.Database.BeginTransactionAsync();
++        if (!await AccessibleEvents().AnyAsync(e => e.EventId == eventId)) return NotFound();
++        var item = await ResolveMenuItem(eventId, itemId, standardName);
++        if (item == null) return NotFound();
++
++        item.IsDeleted = true;
++        item.IsActive = false;
++        if (item.Id == 0) db.FoodTruckMenuItems.Add(item);
++        await db.SaveChangesAsync();
++        await transaction.CommitAsync();
++        return Back(eventId, "Menu item deleted.", "sales");
++    }
++
++    [HttpGet]
++    public async Task<IActionResult> MenuImage(int eventId, int itemId)
++    {
++        var image = await db.FoodTruckMenuImages.AsNoTracking().SingleOrDefaultAsync(i =>
++            i.FoodTruckMenuItemId == itemId && i.MenuItem.EventId == eventId && !i.MenuItem.IsDeleted &&
++            AccessibleEvents().Any(e => e.EventId == eventId));
++        if (image == null) return NotFound();
++        Response.Headers["X-Content-Type-Options"] = "nosniff";
++        return File(image.Data, image.ContentType);
++    }
++
++    private static string? GetImageType(ReadOnlySpan<byte> bytes)
++    {
++        if (bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return "image/png";
++        if (bytes.StartsWith(new byte[] { 255, 216, 255 })) return "image/jpeg";
++        if (bytes.Length >= 12 && bytes.StartsWith("RIFF"u8) && bytes[8..].StartsWith("WEBP"u8))
++            return "image/webp";
++        return null;
++    }
++
++    private async Task<FoodTruckMenuItem?> ResolveMenuItem(int eventId, int? itemId, string? standardName)
++    {
++        var menu = db.FoodTruckMenuItems.Where(m => m.EventId == eventId);
+         if (itemId.HasValue)
+-        {
+-            item = items.Find(m => m.Id == itemId);
+-            if (item == null) return NotFound();
+-        }
+-        else
+-        {
+-            if (standardName == null || !FoodTruckMenuItem.StandardNames.Contains(standardName))
+-                return BadRequest();
+-
+-            item = items.Find(m => string.Equals(m.Name, standardName, StringComparison.OrdinalIgnoreCase));
+-            if (item == null)
+-            {
+-                item = new FoodTruckMenuItem { EventId = eventId, Name = standardName, IsActive = true };
+-                db.FoodTruckMenuItems.Add(item);
+-            }
+-        }
+-
+-        item.PricePiasters = (int)(price * 100);
+-        await db.SaveChangesAsync();
+-        await transaction.CommitAsync();
+-        return Back(eventId, "Price saved.", "sales");
++            return await menu.SingleOrDefaultAsync(m => m.Id == itemId);
++
++        if (standardName == null || !FoodTruckMenuItem.StandardNames.Contains(standardName))
++            return null;
++
++        return await menu.SingleOrDefaultAsync(m => m.StandardName == standardName)
++            ?? new FoodTruckMenuItem { EventId = eventId, Name = standardName, StandardName = standardName };
+     }
+ 
+     [HttpPost, Authorize(Roles = "Admin")]
+@@ -154,8 +215,6 @@
+         if (!ModelState.IsValid || string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100 ||
+             price is <= 0 or > 100000 || decimal.Round(price, 2) != price)
+             return Back(eventId, "Enter an item name and a valid EGP price.", "sales");
+-        if (FoodTruckMenuItem.StandardNames.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
+-            return Back(eventId, "Set the price of the built-in item below.", "sales");
+         db.FoodTruckMenuItems.Add(new FoodTruckMenuItem { EventId = eventId, Name = name.Trim(), PricePiasters = (int)(price * 100) });
+         await db.SaveChangesAsync();
+         return Back(eventId, "Menu item added.", "sales");
+@@ -164,7 +223,7 @@
+     [HttpPost, Authorize(Roles = "Admin")]
+     public async Task<IActionResult> SetMenuItemActive(int eventId, int itemId, bool active)
+     {
+-        await db.FoodTruckMenuItems.Where(m => m.EventId == eventId && m.Id == itemId)
++        await db.FoodTruckMenuItems.Where(m => m.EventId == eventId && m.Id == itemId && !m.IsDeleted)
+             .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, active));
+         return Back(eventId, "Menu updated.", "sales");
+     }
+@@ -186,7 +245,7 @@
+ 
+         var selected = quantities.Where(q => q.Value > 0).ToDictionary();
+         var menu = await db.FoodTruckMenuItems.AsNoTracking()
+-            .Where(m => m.EventId == eventId && m.IsActive && selected.Keys.Contains(m.Id)).ToArrayAsync();
++            .Where(m => m.EventId == eventId && m.IsActive && !m.IsDeleted && selected.Keys.Contains(m.Id)).ToArrayAsync();
+         if (menu.Length == 0 || menu.Length != selected.Count)
+             return Back(eventId, "Select quantities for items currently on sale.", "sales");
+ 
+--- a/Data/ApplicationDbContext.cs
++++ b/Data/ApplicationDbContext.cs
+@@ -27,6 +27,7 @@
+         public DbSet<ScannerActivityLog> ScannerActivityLogs { get; set; }
+ 
+         public DbSet<FoodTruckMenuItem> FoodTruckMenuItems { get; set; }
++        public DbSet<FoodTruckMenuImage> FoodTruckMenuImages { get; set; }
+         public DbSet<FoodTruckDelivery> FoodTruckDeliveries { get; set; }
+         public DbSet<FoodTruckOrder> FoodTruckOrders { get; set; }
+ 
+@@ -34,6 +35,8 @@
+         {
+             base.OnModelCreating(modelBuilder);
+ 
++            modelBuilder.Entity<FoodTruckMenuImage>().HasOne(i => i.MenuItem).WithOne()
++                .HasForeignKey<FoodTruckMenuImage>(i => i.FoodTruckMenuItemId);
+             modelBuilder.Entity<FoodTruckDelivery>()
+                 .HasIndex(d => new { d.EventId, d.SeniorId })
+                 .IsUnique().HasFilter("VoidedAtUtc IS NULL");
+--- a/Models/FoodTruck.cs
++++ b/Models/FoodTruck.cs
+@@ -15,7 +15,20 @@
+     [MaxLength(100)]
+     public string Name { get; set; } = "";
+     public int PricePiasters { get; set; }
++    [MaxLength(100)]
++    public string? StandardName { get; set; }
++    public bool IsDeleted { get; set; }
++    public bool HasImage { get; set; }
+     public bool IsActive { get; set; } = true;
++}
++
++public class FoodTruckMenuImage
++{
++    [Key]
++    public int FoodTruckMenuItemId { get; set; }
++    public FoodTruckMenuItem MenuItem { get; set; } = null!;
++    public byte[] Data { get; set; } = [];
++    public string ContentType { get; set; } = "";
+ }
+ 
+ public class FoodTruckDelivery
+--- a/Views/FoodTruck/_Sales.cshtml
++++ b/Views/FoodTruck/_Sales.cshtml
+@@ -2,11 +2,12 @@
+ @{
+     var eventId = Model.Event.EventId;
+     var standard = FoodTruckMenuItem.StandardNames.Select(name => (Name: name, Item: Model.Menu
+-        .Where(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase))
++        .Where(m => m.StandardName == name)
+         .OrderBy(m => m.Id).FirstOrDefault())).ToArray();
+     var standardIds = standard.Select(m => m.Item?.Id).ToHashSet();
+-    var extras = Model.Menu.Where(m => !standardIds.Contains(m.Id)).ToArray();
+-    var cards = standard.Concat(extras.Where(m => m.IsActive).Select(m => (m.Name, Item: (FoodTruckMenuItem?)m)));
++    var extras = Model.Menu.Where(m => !m.IsDeleted && !standardIds.Contains(m.Id)).ToArray();
++    var visibleStandard = standard.Where(c => c.Item?.IsDeleted != true).ToArray();
++    var cards = visibleStandard.Select(c => (Name: c.Item?.Name ?? c.Name, c.Item)).Concat(extras.Where(m => m.IsActive).Select(m => (m.Name, Item: (FoodTruckMenuItem?)m)));
+     var today = EgyptTime.FromUtc(DateTime.UtcNow).Date;
+     var todaysOrders = Model.Orders.Where(o => EgyptTime.FromUtc(o.OrderedAtUtc).Date == today).ToArray();
+     var todaysDeliveries = Model.Seniors.Count(s => s.Delivery is { } delivery && EgyptTime.FromUtc(delivery.DeliveredAtUtc).Date == today);
+@@ -65,6 +66,11 @@
+                         <button type="button" class="truck-product-add"
+                                 data-quantity-step="1" data-quantity-id="qty-@item?.Id"
+                                 disabled="@(item is not { IsActive: true })">
++                            @if (item is { HasImage: true })
++                            {
++                                <img class="truck-product-image" src="@Url.Action("MenuImage", new { eventId, itemId = item.Id })"
++                                     alt="" loading="lazy" decoding="async" />
++                            }
+                             <strong>@card.Name</strong>
+                             <span>@(item == null ? "السعر لسه متحددش" : item.IsActive ? Money(item.PricePiasters) : "غير متاح")</span>
+                         </button>
+@@ -115,19 +121,31 @@
+         <h2>ملخص اليوم</h2>
+         <p>@todaysOrders.Length طلب · @todaysDeliveries وجبة سينيور اتوزعت · @Money(todaysOrders.Sum(o => (long)o.TotalPiasters)) مبيعات</p>
+     </section>
+-    <details class="truck-panel" open="@(standard.Any(c => c.Item == null))">
++    <details class="truck-panel" open="@(visibleStandard.Any(c => c.Item == null))">
+         <summary>إدارة قائمة البيع</summary>
+         <div class="truck-rows">
+-            @foreach (var card in standard.Concat(extras.Select(m => (m.Name, Item: (FoodTruckMenuItem?)m))))
++            @foreach (var card in visibleStandard.Concat(extras.Select(m => (m.Name, Item: (FoodTruckMenuItem?)m))))
+             {
+                 var priceId = "price-" + (card.Item?.Id.ToString() ?? Array.IndexOf(FoodTruckMenuItem.StandardNames.ToArray(), card.Name).ToString() + "-standard");
+-                <form asp-action="SetMenuPrice" asp-route-eventId="@eventId" method="post" class="truck-row">
++                <form asp-action="SaveMenuItem" asp-route-eventId="@eventId" method="post" enctype="multipart/form-data" class="truck-row">
+                     <input type="hidden" name="itemId" value="@card.Item?.Id" />
+                     <input type="hidden" name="standardName" value="@card.Name" />
+-                    <label for="@priceId">@card.Name</label>
++                    <label for="name-@priceId">اسم الصنف</label>
++                    <input id="name-@priceId" name="name" class="form-control" value="@(card.Item?.Name ?? card.Name)" maxlength="100" required />
++                    <label for="@priceId">السعر بالجنيه</label>
+                     <input id="@priceId" name="price" type="number" min=".01" max="100000" step=".01" class="form-control truck-quantity"
+                            value="@(card.Item == null ? null : (card.Item.PricePiasters / 100m).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))" required />
+-                    <button class="truck-primary">حفظ السعر</button>
++                    <label for="image-@priceId">صورة الصنف (اختياري)</label>
++                    <input id="image-@priceId" name="image" type="file" class="form-control"
++                           accept="image/jpeg,image/png,image/webp" aria-describedby="image-help-@priceId" />
++                    <small id="image-help-@priceId">JPG أو PNG أو WebP · حتى 2 MB</small>
++                    <button class="truck-primary">حفظ الصنف</button>
++                </form>
++                <form asp-action="DeleteMenuItem" asp-route-eventId="@eventId" method="post"
++                      onsubmit="return confirm('حذف الصنف من قائمة البيع؟');">
++                    <input type="hidden" name="itemId" value="@card.Item?.Id" />
++                    <input type="hidden" name="standardName" value="@card.Name" />
++                    <button class="truck-remove" type="submit">حذف @(card.Item?.Name ?? card.Name)</button>
+                 </form>
+             }
+         </div>
+@@ -139,7 +157,7 @@
+             <button class="truck-primary">إضافة الصنف</button>
+         </form>
+         <div class="truck-rows">
+-            @foreach (var item in Model.Menu)
++            @foreach (var item in Model.Menu.Where(m => !m.IsDeleted))
+             {
+                 <form asp-action="SetMenuItemActive" asp-route-eventId="@eventId" asp-route-itemId="@item.Id" method="post" class="truck-row">
+                     <span>@item.Name · @Money(item.PricePiasters)</span>
+--- a/Views/FoodTruck/Index.cshtml
++++ b/Views/FoodTruck/Index.cshtml
+@@ -7,15 +7,15 @@
+     var sales = Context.Request.Query["tab"].ToString() == "sales";
+ }
+ <link rel="stylesheet" href="~/css/food-truck.css" asp-append-version="true" />
+-<div class="truck">
++<div class="truck @(sales ? "truck-sales" : "truck-meals")">
+     <header class="truck-header">
+         @if (staff) { <div dir="auto">@Model.Event.Name</div> }
+         else { <a asp-controller="Events" asp-action="Details" asp-route-id="@eventId">@Model.Event.Name</a> }
+         <h1>Food Truck</h1>
+     </header>
+     <nav class="truck-tabs" aria-label="Food Truck">
+-        <a asp-action="Index" asp-route-eventId="@eventId" asp-route-tab="meals" aria-current="@(!sales ? "page" : null)">تسليم الوجبات</a>
+-        <a asp-action="Index" asp-route-eventId="@eventId" asp-route-tab="sales" aria-current="@(sales ? "page" : null)">البيع والاستلام</a>
++        <a asp-action="Index" asp-route-eventId="@eventId" asp-route-tab="meals" class="truck-tab-meals" aria-current="@(!sales ? "page" : null)">تسليم الوجبات</a>
++        <a asp-action="Index" asp-route-eventId="@eventId" asp-route-tab="sales" class="truck-tab-sales" aria-current="@(sales ? "page" : null)">البيع والاستلام</a>
+     </nav>
+     @if (TempData["FoodTruckMessage"] is string message)
+     {
+--- a/wwwroot/css/food-truck.css
++++ b/wwwroot/css/food-truck.css
+@@ -76,3 +76,14 @@
+     .truck-checkout { position: sticky; bottom: max(.35rem, env(safe-area-inset-bottom)); z-index: 2; }
+     .truck-checkout button { padding-inline: .75rem; }
+ }
++
++.truck-meals { --truck-accent: #86e6b7; }
++.truck-tabs .truck-tab-meals { --tab-color: #86e6b7; }
++.truck-tabs .truck-tab-sales { --tab-color: #ffb36b; }
++.truck-tabs a[class] { color: var(--tab-color); border-color: var(--tab-color); }
++.truck-tabs a[aria-current][class] { background: var(--tab-color); color: #171819; }
++.truck :is(a, button, input, select, summary):focus-visible { outline-color: var(--truck-accent); }
++.truck-remove { min-height: 44px; padding: .45rem .75rem; border: 1px solid #eb8992; border-radius: .65rem; color: #ffc2c7; background: transparent; }
++
++.truck-product-image { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .5rem; }
++.truck-product-add:has(.truck-product-image) { align-content: start; }
+--- a/Migrations/ApplicationDbContextModelSnapshot.cs
++++ b/Migrations/ApplicationDbContextModelSnapshot.cs
+@@ -1,4 +1,4 @@
+-// <auto-generated />
++﻿// <auto-generated />
+ using System;
+ using Microsoft.EntityFrameworkCore;
+ using Microsoft.EntityFrameworkCore.Infrastructure;
+@@ -344,6 +344,24 @@
+                     b.ToTable("FoodTruckDeliveries");
+                 });
+ 
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuImage", b =>
++                {
++                    b.Property<int>("FoodTruckMenuItemId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("ContentType")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<byte[]>("Data")
++                        .IsRequired()
++                        .HasColumnType("BLOB");
++
++                    b.HasKey("FoodTruckMenuItemId");
++
++                    b.ToTable("FoodTruckMenuImages");
++                });
++
+             modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuItem", b =>
+                 {
+                     b.Property<int>("Id")
+@@ -353,9 +371,15 @@
+                     b.Property<int>("EventId")
+                         .HasColumnType("INTEGER");
+ 
++                    b.Property<bool>("HasImage")
++                        .HasColumnType("INTEGER");
++
+                     b.Property<bool>("IsActive")
+                         .HasColumnType("INTEGER");
+ 
++                    b.Property<bool>("IsDeleted")
++                        .HasColumnType("INTEGER");
++
+                     b.Property<string>("Name")
+                         .IsRequired()
+                         .HasMaxLength(100)
+@@ -363,6 +387,10 @@
+ 
+                     b.Property<int>("PricePiasters")
+                         .HasColumnType("INTEGER");
++
++                    b.Property<string>("StandardName")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
+ 
+                     b.HasKey("Id");
+ 
+@@ -949,6 +977,17 @@
+                     b.Navigation("Event");
+                 });
+ 
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuImage", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.FoodTruckMenuItem", "MenuItem")
++                        .WithOne()
++                        .HasForeignKey("VivuqeQRSystem.Models.FoodTruckMenuImage", "FoodTruckMenuItemId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("MenuItem");
++                });
++
+             modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuItem", b =>
+                 {
+                     b.HasOne("VivuqeQRSystem.Models.Event", "Event")
+diff --git a/Migrations/20261204131252_FoodTruckEditableMenu.cs b/Migrations/20261204131252_FoodTruckEditableMenu.cs
+new file mode 100644
+--- /dev/null
++++ b/Migrations/20261204131252_FoodTruckEditableMenu.cs
+@@ -0,0 +1,54 @@
++using Microsoft.EntityFrameworkCore.Migrations;
++
++#nullable disable
++
++namespace VivuqeQRSystem.Migrations
++{
++    /// <inheritdoc />
++    public partial class FoodTruckEditableMenu : Migration
++    {
++        /// <inheritdoc />
++        protected override void Up(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.AddColumn<bool>(
++                name: "IsDeleted",
++                table: "FoodTruckMenuItems",
++                type: "INTEGER",
++                nullable: false,
++                defaultValue: false);
++
++            migrationBuilder.AddColumn<string>(
++                name: "StandardName",
++                table: "FoodTruckMenuItems",
++                type: "TEXT",
++                maxLength: 100,
++                nullable: true);
++
++            migrationBuilder.Sql("""
++                UPDATE FoodTruckMenuItems AS item
++                SET StandardName = CASE LOWER(item.Name)
++                    WHEN 'hot dog' THEN 'Hot Dog'
++                    WHEN 'burger (beef)' THEN 'Burger (Beef)'
++                    WHEN 'burger (fried chicken)' THEN 'Burger (Fried Chicken)'
++                END
++                WHERE LOWER(item.Name) IN ('hot dog', 'burger (beef)', 'burger (fried chicken)')
++                  AND item.Id = (
++                    SELECT MIN(existing.Id) FROM FoodTruckMenuItems AS existing
++                    WHERE existing.EventId = item.EventId AND LOWER(existing.Name) = LOWER(item.Name)
++                  );
++                """);
++        }
++
++        /// <inheritdoc />
++        protected override void Down(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.DropColumn(
++                name: "IsDeleted",
++                table: "FoodTruckMenuItems");
++
++            migrationBuilder.DropColumn(
++                name: "StandardName",
++                table: "FoodTruckMenuItems");
++        }
++    }
++}
+diff --git a/Migrations/20261204131252_FoodTruckEditableMenu.Designer.cs b/Migrations/20261204131252_FoodTruckEditableMenu.Designer.cs
+new file mode 100644
+--- /dev/null
++++ b/Migrations/20261204131252_FoodTruckEditableMenu.Designer.cs
+@@ -0,0 +1,1137 @@
++﻿// <auto-generated />
++using System;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using VivuqeQRSystem.Data;
++
++#nullable disable
++
++namespace VivuqeQRSystem.Migrations
++{
++    [DbContext(typeof(ApplicationDbContext))]
++    [Migration("20261204131252_FoodTruckEditableMenu")]
++    partial class FoodTruckEditableMenu
++    {
++        /// <inheritdoc />
++        protected override void BuildTargetModel(ModelBuilder modelBuilder)
++        {
++#pragma warning disable 612, 618
++            modelBuilder.HasAnnotation("ProductVersion", "8.0.7");
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.AuditLog", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Action")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Details")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("EntityId")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("EntityName")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("Timestamp")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Username")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.ToTable("AuditLogs");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Event", b =>
++                {
++                    b.Property<int>("EventId")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("Date")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("FoodTruckMealQuestionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("LinkDescription")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Location")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("LogoPath")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PrimaryColor")
++                        .HasMaxLength(7)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("SecondaryColor")
++                        .HasMaxLength(7)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketDateDisplay")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketLocationDisplay")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketMapUrl")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketTimeDisplay")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketTitle")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketVisualMessage")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketWelcomeMessage")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("WhatsAppMessage")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("EventId");
++
++                    b.HasIndex("Date");
++
++                    b.HasIndex("IsActive");
++
++                    b.ToTable("Events");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceContact", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("CreatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("GroupName")
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("JobTitle")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Notes")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Phone")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("IsActive");
++
++                    b.HasIndex("Name");
++
++                    b.ToTable("FinanceContacts");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceTransaction", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("AccountName")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<decimal>("Amount")
++                        .HasPrecision(18, 2)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CancellationReason")
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("CancelledAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CancelledByUsername")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Category")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("CreatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CreatedByUsername")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsCancelled")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Notes")
++                        .HasMaxLength(1000)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PartyName")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PaymentMethod")
++                        .IsRequired()
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReceiptContentType")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReceiptOriginalName")
++                        .HasMaxLength(255)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReceiptStoredName")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReferenceNumber")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("RelatedContactId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("RelatedUserId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("TransactionDate")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("UpdatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("UpdatedByUsername")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("Category");
++
++                    b.HasIndex("EventId");
++
++                    b.HasIndex("IsCancelled");
++
++                    b.HasIndex("RelatedContactId");
++
++                    b.HasIndex("RelatedUserId");
++
++                    b.HasIndex("TransactionDate");
++
++                    b.HasIndex("Type");
++
++                    b.ToTable("FinanceTransactions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckDelivery", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("DeliveredAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("DeliveredBy")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("DeliveredMeal")
++                        .IsRequired()
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("RequestedMeal")
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("SeniorId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("SeniorName")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoidReason")
++                        .HasMaxLength(250)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("VoidedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoidedBy")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId", "SeniorId")
++                        .IsUnique()
++                        .HasFilter("VoidedAtUtc IS NULL");
++
++                    b.ToTable("FoodTruckDeliveries");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuItem", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsDeleted")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("PricePiasters")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("StandardName")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId");
++
++                    b.ToTable("FoodTruckMenuItems");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckOrder", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("CustomerName")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("DeliveredAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("DeliveredBy")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("ItemsJson")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("Number")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("OrderedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("OrderedBy")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PaymentMethod")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("ReadyAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<Guid>("RequestId")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("TotalPiasters")
++                        .HasColumnType("INTEGER");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId", "Number")
++                        .IsUnique();
++
++                    b.HasIndex("EventId", "RequestId")
++                        .IsUnique();
++
++                    b.ToTable("FoodTruckOrders");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Guest", b =>
++                {
++                    b.Property<int>("GuestId")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime?>("AttendanceTime")
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("IsAttended")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("NormalizedPhone")
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PhoneNumber")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("SeniorId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("TicketToken")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("GuestId");
++
++                    b.HasIndex("IsAttended");
++
++                    b.HasIndex("Name");
++
++                    b.HasIndex("NormalizedPhone");
++
++                    b.HasIndex("PhoneNumber");
++
++                    b.HasIndex("SeniorId");
++
++                    b.HasIndex("TicketToken");
++
++                    b.ToTable("Guests");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.GuestPhoneCheckIn", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("CheckedInAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("GuestId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("GuestName")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("NormalizedPhone")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("SeniorId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("SeniorName")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("GuestId");
++
++                    b.HasIndex("EventId", "NormalizedPhone")
++                        .IsUnique();
++
++                    b.ToTable("GuestPhoneCheckIns");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Poll", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime?>("ClosedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("CreatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CreatedByUsername")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Description")
++                        .HasMaxLength(1000)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsLiveResultsEnabled")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsPublished")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("LiveResultsToken")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PublicToken")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("PublishedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("RestrictToOneVoterPerBrowser")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId");
++
++                    b.HasIndex("IsPublished");
++
++                    b.HasIndex("LiveResultsToken")
++                        .IsUnique()
++                        .HasFilter("LiveResultsToken IS NOT NULL");
++
++                    b.HasIndex("PublicToken")
++                        .IsUnique();
++
++                    b.ToTable("Polls");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollAnswer", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollOptionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollQuestionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollVoterId")
++                        .HasColumnType("INTEGER");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("PollOptionId");
++
++                    b.HasIndex("PollQuestionId");
++
++                    b.HasIndex("PollVoterId", "PollQuestionId")
++                        .IsUnique();
++
++                    b.ToTable("PollAnswers");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollOption", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollQuestionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Text")
++                        .IsRequired()
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("PollQuestionId", "SortOrder");
++
++                    b.ToTable("PollOptions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollQuestion", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Text")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("PollId", "SortOrder");
++
++                    b.ToTable("PollQuestions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoteAttempt", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("DeviceHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("EnteredPhoneLast4")
++                        .HasMaxLength(8)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("FingerprintHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("IpHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("OccurredAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Outcome")
++                        .IsRequired()
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("PollId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("PollVoterId")
++                        .HasColumnType("INTEGER");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("DeviceHash");
++
++                    b.HasIndex("FingerprintHash");
++
++                    b.HasIndex("IpHash");
++
++                    b.HasIndex("PollId", "OccurredAtUtc");
++
++                    b.ToTable("PollVoteAttempts");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoter", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("HasVoted")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime?>("IdentifiedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("NormalizedPhone")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PhoneNumber")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("PollId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("VoteDeviceHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoteFingerprintHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoteIpHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("VotedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("HasVoted");
++
++                    b.HasIndex("PollId", "NormalizedPhone")
++                        .IsUnique();
++
++                    b.HasIndex("PollId", "VoteDeviceHash")
++                        .IsUnique()
++                        .HasFilter("VoteDeviceHash IS NOT NULL");
++
++                    b.HasIndex("PollId", "VoteFingerprintHash")
++                        .HasFilter("VoteFingerprintHash IS NOT NULL");
++
++                    b.ToTable("PollVoters");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.ScannerActivityLog", b =>
++                {
++                    b.Property<long>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("GuestId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("GuestName")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Message")
++                        .IsRequired()
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("ScannedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ScannedByUsername")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("SeniorName")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Source")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasMaxLength(40)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId", "ScannedAtUtc");
++
++                    b.ToTable("ScannerActivityLogs");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Senior", b =>
++                {
++                    b.Property<int>("SeniorId")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("NumberOfGuests")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("PhoneNumber")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("QrUrl")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ShareToken")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("SeniorId");
++
++                    b.HasIndex("EventId");
++
++                    b.HasIndex("Name");
++
++                    b.HasIndex("PhoneNumber");
++
++                    b.HasIndex("ShareToken");
++
++                    b.ToTable("Seniors");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.User", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("AssignedEventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("CanAddFinance")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("CanManageFinance")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("CanViewFinance")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("FullName")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Password")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Role")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Username")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("AssignedEventId");
++
++                    b.HasIndex("Username")
++                        .IsUnique();
++
++                    b.ToTable("Users");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceTransaction", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.HasOne("VivuqeQRSystem.Models.FinanceContact", "RelatedContact")
++                        .WithMany("Transactions")
++                        .HasForeignKey("RelatedContactId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.HasOne("VivuqeQRSystem.Models.User", "RelatedUser")
++                        .WithMany()
++                        .HasForeignKey("RelatedUserId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.Navigation("Event");
++
++                    b.Navigation("RelatedContact");
++
++                    b.Navigation("RelatedUser");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckDelivery", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuItem", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckOrder", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Guest", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Senior", "Senior")
++                        .WithMany("Guests")
++                        .HasForeignKey("SeniorId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Senior");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Poll", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollAnswer", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.PollOption", "Option")
++                        .WithMany("Answers")
++                        .HasForeignKey("PollOptionId")
++                        .OnDelete(DeleteBehavior.NoAction)
++                        .IsRequired();
++
++                    b.HasOne("VivuqeQRSystem.Models.PollQuestion", "Question")
++                        .WithMany("Answers")
++                        .HasForeignKey("PollQuestionId")
++                        .OnDelete(DeleteBehavior.NoAction)
++                        .IsRequired();
++
++                    b.HasOne("VivuqeQRSystem.Models.PollVoter", "Voter")
++                        .WithMany("Answers")
++                        .HasForeignKey("PollVoterId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Option");
++
++                    b.Navigation("Question");
++
++                    b.Navigation("Voter");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollOption", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.PollQuestion", "Question")
++                        .WithMany("Options")
++                        .HasForeignKey("PollQuestionId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Question");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollQuestion", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Poll", "Poll")
++                        .WithMany("Questions")
++                        .HasForeignKey("PollId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Poll");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoteAttempt", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Poll", "Poll")
++                        .WithMany("Attempts")
++                        .HasForeignKey("PollId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Poll");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoter", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Poll", "Poll")
++                        .WithMany("Voters")
++                        .HasForeignKey("PollId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Poll");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Senior", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany("Seniors")
++                        .HasForeignKey("EventId");
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.User", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "AssignedEvent")
++                        .WithMany()
++                        .HasForeignKey("AssignedEventId");
++
++                    b.Navigation("AssignedEvent");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Event", b =>
++                {
++                    b.Navigation("Seniors");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceContact", b =>
++                {
++                    b.Navigation("Transactions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Poll", b =>
++                {
++                    b.Navigation("Attempts");
++
++                    b.Navigation("Questions");
++
++                    b.Navigation("Voters");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollOption", b =>
++                {
++                    b.Navigation("Answers");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollQuestion", b =>
++                {
++                    b.Navigation("Answers");
++
++                    b.Navigation("Options");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoter", b =>
++                {
++                    b.Navigation("Answers");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Senior", b =>
++                {
++                    b.Navigation("Guests");
++                });
++#pragma warning restore 612, 618
++        }
++    }
++}
+diff --git a/Migrations/20261204131358_FoodTruckProductImages.cs b/Migrations/20261204131358_FoodTruckProductImages.cs
+new file mode 100644
+--- /dev/null
++++ b/Migrations/20261204131358_FoodTruckProductImages.cs
+@@ -0,0 +1,51 @@
++﻿using Microsoft.EntityFrameworkCore.Migrations;
++
++#nullable disable
++
++namespace VivuqeQRSystem.Migrations
++{
++    /// <inheritdoc />
++    public partial class FoodTruckProductImages : Migration
++    {
++        /// <inheritdoc />
++        protected override void Up(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.AddColumn<bool>(
++                name: "HasImage",
++                table: "FoodTruckMenuItems",
++                type: "INTEGER",
++                nullable: false,
++                defaultValue: false);
++
++            migrationBuilder.CreateTable(
++                name: "FoodTruckMenuImages",
++                columns: table => new
++                {
++                    FoodTruckMenuItemId = table.Column<int>(type: "INTEGER", nullable: false),
++                    Data = table.Column<byte[]>(type: "BLOB", nullable: false),
++                    ContentType = table.Column<string>(type: "TEXT", nullable: false)
++                },
++                constraints: table =>
++                {
++                    table.PrimaryKey("PK_FoodTruckMenuImages", x => x.FoodTruckMenuItemId);
++                    table.ForeignKey(
++                        name: "FK_FoodTruckMenuImages_FoodTruckMenuItems_FoodTruckMenuItemId",
++                        column: x => x.FoodTruckMenuItemId,
++                        principalTable: "FoodTruckMenuItems",
++                        principalColumn: "Id",
++                        onDelete: ReferentialAction.Cascade);
++                });
++        }
++
++        /// <inheritdoc />
++        protected override void Down(MigrationBuilder migrationBuilder)
++        {
++            migrationBuilder.DropTable(
++                name: "FoodTruckMenuImages");
++
++            migrationBuilder.DropColumn(
++                name: "HasImage",
++                table: "FoodTruckMenuItems");
++        }
++    }
++}
+diff --git a/Migrations/20261204131358_FoodTruckProductImages.Designer.cs b/Migrations/20261204131358_FoodTruckProductImages.Designer.cs
+new file mode 100644
+--- /dev/null
++++ b/Migrations/20261204131358_FoodTruckProductImages.Designer.cs
+@@ -0,0 +1,1169 @@
++﻿// <auto-generated />
++using System;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using VivuqeQRSystem.Data;
++
++#nullable disable
++
++namespace VivuqeQRSystem.Migrations
++{
++    [DbContext(typeof(ApplicationDbContext))]
++    [Migration("20261204131358_FoodTruckProductImages")]
++    partial class FoodTruckProductImages
++    {
++        /// <inheritdoc />
++        protected override void BuildTargetModel(ModelBuilder modelBuilder)
++        {
++#pragma warning disable 612, 618
++            modelBuilder.HasAnnotation("ProductVersion", "8.0.7");
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.AuditLog", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Action")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Details")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("EntityId")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("EntityName")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("Timestamp")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Username")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.ToTable("AuditLogs");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Event", b =>
++                {
++                    b.Property<int>("EventId")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("Date")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("FoodTruckMealQuestionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("LinkDescription")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Location")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("LogoPath")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PrimaryColor")
++                        .HasMaxLength(7)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("SecondaryColor")
++                        .HasMaxLength(7)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketDateDisplay")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketLocationDisplay")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketMapUrl")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketTimeDisplay")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketTitle")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketVisualMessage")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("TicketWelcomeMessage")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("WhatsAppMessage")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("EventId");
++
++                    b.HasIndex("Date");
++
++                    b.HasIndex("IsActive");
++
++                    b.ToTable("Events");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceContact", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("CreatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("GroupName")
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("JobTitle")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Notes")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Phone")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("IsActive");
++
++                    b.HasIndex("Name");
++
++                    b.ToTable("FinanceContacts");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceTransaction", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("AccountName")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<decimal>("Amount")
++                        .HasPrecision(18, 2)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CancellationReason")
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("CancelledAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CancelledByUsername")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Category")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("CreatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CreatedByUsername")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsCancelled")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Notes")
++                        .HasMaxLength(1000)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PartyName")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PaymentMethod")
++                        .IsRequired()
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReceiptContentType")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReceiptOriginalName")
++                        .HasMaxLength(255)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReceiptStoredName")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ReferenceNumber")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("RelatedContactId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("RelatedUserId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("TransactionDate")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Type")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("UpdatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("UpdatedByUsername")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("Category");
++
++                    b.HasIndex("EventId");
++
++                    b.HasIndex("IsCancelled");
++
++                    b.HasIndex("RelatedContactId");
++
++                    b.HasIndex("RelatedUserId");
++
++                    b.HasIndex("TransactionDate");
++
++                    b.HasIndex("Type");
++
++                    b.ToTable("FinanceTransactions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckDelivery", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("DeliveredAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("DeliveredBy")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("DeliveredMeal")
++                        .IsRequired()
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("RequestedMeal")
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("SeniorId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("SeniorName")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoidReason")
++                        .HasMaxLength(250)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("VoidedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoidedBy")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId", "SeniorId")
++                        .IsUnique()
++                        .HasFilter("VoidedAtUtc IS NULL");
++
++                    b.ToTable("FoodTruckDeliveries");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuImage", b =>
++                {
++                    b.Property<int>("FoodTruckMenuItemId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("ContentType")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<byte[]>("Data")
++                        .IsRequired()
++                        .HasColumnType("BLOB");
++
++                    b.HasKey("FoodTruckMenuItemId");
++
++                    b.ToTable("FoodTruckMenuImages");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuItem", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("HasImage")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsDeleted")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("PricePiasters")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("StandardName")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId");
++
++                    b.ToTable("FoodTruckMenuItems");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckOrder", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("CustomerName")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("DeliveredAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("DeliveredBy")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("ItemsJson")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("Number")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("OrderedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("OrderedBy")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PaymentMethod")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("ReadyAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<Guid>("RequestId")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("TotalPiasters")
++                        .HasColumnType("INTEGER");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId", "Number")
++                        .IsUnique();
++
++                    b.HasIndex("EventId", "RequestId")
++                        .IsUnique();
++
++                    b.ToTable("FoodTruckOrders");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Guest", b =>
++                {
++                    b.Property<int>("GuestId")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime?>("AttendanceTime")
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("IsAttended")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("NormalizedPhone")
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PhoneNumber")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("SeniorId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("TicketToken")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("GuestId");
++
++                    b.HasIndex("IsAttended");
++
++                    b.HasIndex("Name");
++
++                    b.HasIndex("NormalizedPhone");
++
++                    b.HasIndex("PhoneNumber");
++
++                    b.HasIndex("SeniorId");
++
++                    b.HasIndex("TicketToken");
++
++                    b.ToTable("Guests");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.GuestPhoneCheckIn", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime>("CheckedInAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("GuestId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("GuestName")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("NormalizedPhone")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("SeniorId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("SeniorName")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("GuestId");
++
++                    b.HasIndex("EventId", "NormalizedPhone")
++                        .IsUnique();
++
++                    b.ToTable("GuestPhoneCheckIns");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Poll", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime?>("ClosedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("CreatedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("CreatedByUsername")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Description")
++                        .HasMaxLength(1000)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int?>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsLiveResultsEnabled")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("IsPublished")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("LiveResultsToken")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PublicToken")
++                        .IsRequired()
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("PublishedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("RestrictToOneVoterPerBrowser")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Title")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId");
++
++                    b.HasIndex("IsPublished");
++
++                    b.HasIndex("LiveResultsToken")
++                        .IsUnique()
++                        .HasFilter("LiveResultsToken IS NOT NULL");
++
++                    b.HasIndex("PublicToken")
++                        .IsUnique();
++
++                    b.ToTable("Polls");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollAnswer", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollOptionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollQuestionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollVoterId")
++                        .HasColumnType("INTEGER");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("PollOptionId");
++
++                    b.HasIndex("PollQuestionId");
++
++                    b.HasIndex("PollVoterId", "PollQuestionId")
++                        .IsUnique();
++
++                    b.ToTable("PollAnswers");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollOption", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollQuestionId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Text")
++                        .IsRequired()
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("PollQuestionId", "SortOrder");
++
++                    b.ToTable("PollOptions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollQuestion", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("PollId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("SortOrder")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Text")
++                        .IsRequired()
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("PollId", "SortOrder");
++
++                    b.ToTable("PollQuestions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoteAttempt", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("DeviceHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("EnteredPhoneLast4")
++                        .HasMaxLength(8)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("FingerprintHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("IpHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("OccurredAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Outcome")
++                        .IsRequired()
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("PollId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("PollVoterId")
++                        .HasColumnType("INTEGER");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("DeviceHash");
++
++                    b.HasIndex("FingerprintHash");
++
++                    b.HasIndex("IpHash");
++
++                    b.HasIndex("PollId", "OccurredAtUtc");
++
++                    b.ToTable("PollVoteAttempts");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoter", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("HasVoted")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<DateTime?>("IdentifiedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("NormalizedPhone")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("PhoneNumber")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("PollId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("VoteDeviceHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoteFingerprintHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("VoteIpHash")
++                        .HasMaxLength(64)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime?>("VotedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("HasVoted");
++
++                    b.HasIndex("PollId", "NormalizedPhone")
++                        .IsUnique();
++
++                    b.HasIndex("PollId", "VoteDeviceHash")
++                        .IsUnique()
++                        .HasFilter("VoteDeviceHash IS NOT NULL");
++
++                    b.HasIndex("PollId", "VoteFingerprintHash")
++                        .HasFilter("VoteFingerprintHash IS NOT NULL");
++
++                    b.ToTable("PollVoters");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.ScannerActivityLog", b =>
++                {
++                    b.Property<long>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("GuestId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("GuestName")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Message")
++                        .IsRequired()
++                        .HasMaxLength(300)
++                        .HasColumnType("TEXT");
++
++                    b.Property<DateTime>("ScannedAtUtc")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ScannedByUsername")
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("SeniorName")
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Source")
++                        .IsRequired()
++                        .HasMaxLength(30)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Status")
++                        .IsRequired()
++                        .HasMaxLength(40)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("EventId", "ScannedAtUtc");
++
++                    b.ToTable("ScannerActivityLogs");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Senior", b =>
++                {
++                    b.Property<int>("SeniorId")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("EventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Name")
++                        .IsRequired()
++                        .HasMaxLength(200)
++                        .HasColumnType("TEXT");
++
++                    b.Property<int>("NumberOfGuests")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("PhoneNumber")
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("QrUrl")
++                        .HasMaxLength(500)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("ShareToken")
++                        .HasMaxLength(50)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("SeniorId");
++
++                    b.HasIndex("EventId");
++
++                    b.HasIndex("Name");
++
++                    b.HasIndex("PhoneNumber");
++
++                    b.HasIndex("ShareToken");
++
++                    b.ToTable("Seniors");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.User", b =>
++                {
++                    b.Property<int>("Id")
++                        .ValueGeneratedOnAdd()
++                        .HasColumnType("INTEGER");
++
++                    b.Property<int?>("AssignedEventId")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("CanAddFinance")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("CanManageFinance")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<bool>("CanViewFinance")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("FullName")
++                        .IsRequired()
++                        .HasMaxLength(150)
++                        .HasColumnType("TEXT");
++
++                    b.Property<bool>("IsActive")
++                        .HasColumnType("INTEGER");
++
++                    b.Property<string>("Password")
++                        .IsRequired()
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Role")
++                        .IsRequired()
++                        .HasMaxLength(20)
++                        .HasColumnType("TEXT");
++
++                    b.Property<string>("Username")
++                        .IsRequired()
++                        .HasMaxLength(100)
++                        .HasColumnType("TEXT");
++
++                    b.HasKey("Id");
++
++                    b.HasIndex("AssignedEventId");
++
++                    b.HasIndex("Username")
++                        .IsUnique();
++
++                    b.ToTable("Users");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceTransaction", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.HasOne("VivuqeQRSystem.Models.FinanceContact", "RelatedContact")
++                        .WithMany("Transactions")
++                        .HasForeignKey("RelatedContactId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.HasOne("VivuqeQRSystem.Models.User", "RelatedUser")
++                        .WithMany()
++                        .HasForeignKey("RelatedUserId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.Navigation("Event");
++
++                    b.Navigation("RelatedContact");
++
++                    b.Navigation("RelatedUser");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckDelivery", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuImage", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.FoodTruckMenuItem", "MenuItem")
++                        .WithOne()
++                        .HasForeignKey("VivuqeQRSystem.Models.FoodTruckMenuImage", "FoodTruckMenuItemId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("MenuItem");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckMenuItem", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FoodTruckOrder", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Guest", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Senior", "Senior")
++                        .WithMany("Guests")
++                        .HasForeignKey("SeniorId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Senior");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Poll", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany()
++                        .HasForeignKey("EventId")
++                        .OnDelete(DeleteBehavior.SetNull);
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollAnswer", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.PollOption", "Option")
++                        .WithMany("Answers")
++                        .HasForeignKey("PollOptionId")
++                        .OnDelete(DeleteBehavior.NoAction)
++                        .IsRequired();
++
++                    b.HasOne("VivuqeQRSystem.Models.PollQuestion", "Question")
++                        .WithMany("Answers")
++                        .HasForeignKey("PollQuestionId")
++                        .OnDelete(DeleteBehavior.NoAction)
++                        .IsRequired();
++
++                    b.HasOne("VivuqeQRSystem.Models.PollVoter", "Voter")
++                        .WithMany("Answers")
++                        .HasForeignKey("PollVoterId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Option");
++
++                    b.Navigation("Question");
++
++                    b.Navigation("Voter");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollOption", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.PollQuestion", "Question")
++                        .WithMany("Options")
++                        .HasForeignKey("PollQuestionId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Question");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollQuestion", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Poll", "Poll")
++                        .WithMany("Questions")
++                        .HasForeignKey("PollId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Poll");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoteAttempt", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Poll", "Poll")
++                        .WithMany("Attempts")
++                        .HasForeignKey("PollId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Poll");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoter", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Poll", "Poll")
++                        .WithMany("Voters")
++                        .HasForeignKey("PollId")
++                        .OnDelete(DeleteBehavior.Cascade)
++                        .IsRequired();
++
++                    b.Navigation("Poll");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Senior", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "Event")
++                        .WithMany("Seniors")
++                        .HasForeignKey("EventId");
++
++                    b.Navigation("Event");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.User", b =>
++                {
++                    b.HasOne("VivuqeQRSystem.Models.Event", "AssignedEvent")
++                        .WithMany()
++                        .HasForeignKey("AssignedEventId");
++
++                    b.Navigation("AssignedEvent");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Event", b =>
++                {
++                    b.Navigation("Seniors");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.FinanceContact", b =>
++                {
++                    b.Navigation("Transactions");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Poll", b =>
++                {
++                    b.Navigation("Attempts");
++
++                    b.Navigation("Questions");
++
++                    b.Navigation("Voters");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollOption", b =>
++                {
++                    b.Navigation("Answers");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollQuestion", b =>
++                {
++                    b.Navigation("Answers");
++
++                    b.Navigation("Options");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.PollVoter", b =>
++                {
++                    b.Navigation("Answers");
++                });
++
++            modelBuilder.Entity("VivuqeQRSystem.Models.Senior", b =>
++                {
++                    b.Navigation("Guests");
++                });
++#pragma warning restore 612, 618
++        }
++    }
++}
